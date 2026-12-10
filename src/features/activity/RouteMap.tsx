@@ -5,7 +5,8 @@ import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedProps, useA
   withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Circle, Path } from "react-native-svg";
-import { Button, styles } from "../../components/ui/primitives";
+import { Button, useStyles } from "../../components/ui/primitives";
+import { useColors, useLightTheme } from "../../theme/useTheme";
 import type { RoutePoint } from "../../database/repository";
 import { mapHeight, mapWidth, routeGeometry, type Leg } from "./routeGeometry";
 
@@ -14,15 +15,15 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const cartoKey = process.env.EXPO_PUBLIC_CARTO_API_KEY?.trim();
 const replayDurationMs = 20_000;
 
-function Trace({ leg, progress, total }: { leg: Leg; progress: SharedValue<number>; total: number }) {
+function Trace({ leg, progress, total, color }: { color: string; leg: Leg; progress: SharedValue<number>; total: number }) {
   const animatedProps = useAnimatedProps(() => ({
     strokeDashoffset: leg.length - Math.max(0, Math.min(leg.length, progress.get() * total - leg.start)),
   }));
-  return <AnimatedPath d={leg.path} stroke="#ffffff" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round"
+  return <AnimatedPath d={leg.path} stroke={color} strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round"
     fill="none" strokeDasharray={[leg.length, leg.length]} animatedProps={animatedProps} />;
 }
 
-function RouteMarker({ legs, total, progress }: { legs: Leg[]; total: number; progress: SharedValue<number> }) {
+function RouteMarker({ legs, total, progress, color, outline }: { color: string; outline: string; legs: Leg[]; total: number; progress: SharedValue<number> }) {
   const animatedProps = useAnimatedProps(() => {
     const distance = progress.get() * total;
     const leg = legs.find(route => distance < route.start + route.length) ?? legs[legs.length - 1];
@@ -39,10 +40,15 @@ function RouteMarker({ legs, total, progress }: { legs: Leg[]; total: number; pr
     const fraction = a.distance === b.distance ? 0 : Math.max(0, Math.min(1, (local - a.distance) / (b.distance - a.distance)));
     return { cx: a.x + (b.x - a.x) * fraction, cy: a.y + (b.y - a.y) * fraction };
   });
-  return <AnimatedCircle r={5} fill="#ffffff" stroke="#141414" strokeWidth={2} animatedProps={animatedProps} />;
+  return <AnimatedCircle r={5} fill={color} stroke={outline} strokeWidth={2} animatedProps={animatedProps} />;
 }
 
 export default function RouteMap({ points, replay = false, onMapReady }: { points: RoutePoint[]; replay?: boolean; onMapReady?: (ready: boolean) => void }) {
+  const styles = useStyles();
+  const colors = useColors();
+  const light = useLightTheme() && replay;
+  const tileStyle = light ? "light_all" : "dark_all";
+  const lineColor = light ? "#262626" : "#FFFFFF";
   const { zoom, tiles, legs, total } = useMemo(() => routeGeometry(points), [points]);
   const moving = useMemo(() => legs.filter(leg => leg.length > 0), [legs]);
   const progress = useSharedValue(1);
@@ -53,7 +59,7 @@ export default function RouteMap({ points, replay = false, onMapReady }: { point
   const progressStyle = useAnimatedStyle(() => ({ width: (progress.get() * 100) + "%" }));
   const playable = replay && total > 0;
   const pendingTiles = useMemo(() => new Set(tiles.map(tile => tile.id)), [tiles]);
-  const tileSetKey = zoom + "/" + tiles.map(tile => tile.id).join("/");
+  const tileSetKey = tileStyle + "/" + zoom + "/" + tiles.map(tile => tile.id).join("/");
   useEffect(() => {
     if (!onMapReady) return;
     if (!cartoKey || !tiles.length) {
@@ -86,25 +92,25 @@ export default function RouteMap({ points, replay = false, onMapReady }: { point
   }
 
   return <View style={local.root}>
-    <View accessibilityLabel="Map of recorded GPS points" style={local.map}>
+    <View accessibilityLabel="Map of recorded GPS points" style={[local.map, light && { backgroundColor: colors.elevated }]}>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {cartoKey && tiles.map(tile => <Image key={zoom + "/" + tile.id + "/" + tileAttempt} resizeMode="stretch" fadeDuration={0}
+        {cartoKey && tiles.map(tile => <Image key={tileStyle + "/" + zoom + "/" + tile.id + "/" + tileAttempt} resizeMode="stretch" fadeDuration={0}
           onError={replay ? () => setFailedTile(tileSetKey) : undefined}
           onLoadEnd={onMapReady ? () => {
             pendingTiles.delete(tile.id);
             if (!pendingTiles.size) onMapReady(true);
           } : undefined}
-          source={{ uri: `https://basemaps.cartocdn.com/dark_all/${zoom}/${tile.col}/${tile.row}@2x.png?key=${encodeURIComponent(cartoKey)}` }}
+          source={{ uri: `https://basemaps.cartocdn.com/${tileStyle}/${zoom}/${tile.col}/${tile.row}@2x.png?key=${encodeURIComponent(cartoKey)}` }}
           style={{ position: "absolute", left: (tile.left / mapWidth * 100) + "%", top: (tile.top / mapHeight * 100) + "%",
             width: (256 / mapWidth * 100) + "%", height: (256 / mapHeight * 100) + "%" }} />)}
       </View>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Svg viewBox={`0 0 ${mapWidth} ${mapHeight}`} width="100%" height="100%">
           {legs.map((leg, index) => leg.length > 0 ? <Path key={index} d={leg.path} fill="none"
-            stroke={playable ? "#9b9b9b" : "#fff"} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-            : <Circle key={index} cx={leg.points[0].x} cy={leg.points[0].y} r={3} fill="#fff" />)}
-          {playable && moving.map((leg, index) => <Trace key={index} leg={leg} total={total} progress={progress} />)}
-          {playable && <RouteMarker legs={moving} total={total} progress={progress} />}
+            stroke={playable ? (light ? "#767676" : "#9B9B9B") : lineColor} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            : <Circle key={index} cx={leg.points[0].x} cy={leg.points[0].y} r={3} fill={lineColor} />)}
+          {playable && moving.map((leg, index) => <Trace key={index} color={lineColor} leg={leg} total={total} progress={progress} />)}
+          {playable && <RouteMarker color={lineColor} outline={light ? "#FFFFFF" : "#141414"} legs={moving} total={total} progress={progress} />}
         </Svg>
       </View>
       {Boolean(cartoKey && tiles.length) && <Pressable disabled={!replay} accessibilityRole={replay ? "link" : undefined}
@@ -127,12 +133,12 @@ export default function RouteMap({ points, replay = false, onMapReady }: { point
         onLayout={event => { trackWidth.current = event.nativeEvent.layout.width; }}
         onPress={event => { if (trackWidth.current > 0) seek(event.nativeEvent.locationX / trackWidth.current); }}
         style={local.seek}>
-        <View pointerEvents="none" style={local.track}><Animated.View style={[local.progress, progressStyle]} /></View>
+        <View pointerEvents="none" style={[local.track, { backgroundColor: colors.border }]}><Animated.View style={[local.progress, { backgroundColor: colors.text }, progressStyle]} /></View>
       </Pressable>
       <View style={styles.row}>
         <Button kind="primary" label={playing ? "Pause replay" : "Play route"}
-          icon={playing ? <Pause color="#101010" size={14} /> : <Play color="#101010" size={14} />} onPress={play} />
-        <Button label="Reset" icon={<RotateCcw color="#fff" size={14} />} onPress={() => seek(0)} />
+          icon={playing ? Pause : Play} onPress={play} />
+        <Button label="Reset" icon={RotateCcw} onPress={() => seek(0)} />
       </View>
     </>}
   </View>;
@@ -142,8 +148,8 @@ const local = StyleSheet.create({
   root: { gap: 6 },
   map: { aspectRatio: mapWidth / mapHeight, overflow: "hidden", backgroundColor: "#202020" },
   seek: { height: 36, justifyContent: "center" },
-  track: { height: 5, borderRadius: 3, overflow: "hidden", backgroundColor: "#555" },
-  progress: { backgroundColor: "#ffffff", height: "100%" },
-  credit: { position: "absolute", bottom: 4, right: 4, backgroundColor: "#171717dd", paddingHorizontal: 4, paddingVertical: 2 },
+  track: { height: 5, borderRadius: 3, overflow: "hidden" },
+  progress: { height: "100%" },
+  credit: { position: "absolute", bottom: 4, right: 4, backgroundColor: "#171717", paddingHorizontal: 4, paddingVertical: 2 },
   creditText: { color: "#ededed", fontSize: 8 },
 });

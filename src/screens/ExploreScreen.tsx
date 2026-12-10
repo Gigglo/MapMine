@@ -1,11 +1,19 @@
+import { corners } from "../theme/corners";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import Animated, {
+  interpolate, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Award, Landmark as LandmarkIcon } from "lucide-react-native";
 import IconButton from "../components/ui/IconButton";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import { Surface } from "../components/ui/Surface";
 import Panel from "../components/ui/Panel";
-import { Button, Chips, styles, tap } from "../components/ui/primitives";
+import { Button, Chips, useStyles, tap } from "../components/ui/primitives";
+import { enterLift, enterPop, exitDrop } from "../components/ui/motion";
 import type { Bounds, Mode, Place, Range } from "../database/repository";
 import BadgeImage from "../features/achievements/BadgeImage";
 import { milestones } from "../features/achievements/milestones";
@@ -13,21 +21,23 @@ import { eggForPoint, interfaceEggs } from "../features/easterEggs/catalog";
 import { discoverEgg } from "../features/easterEggs/discovery";
 import { useEggClicks } from "../features/easterEggs/useEggClicks";
 import type { Point } from "../features/exploration/engine";
+import { exploreDockHeight } from "../features/exploration/ExploreMenu";
 import ExploreSummary from "../features/exploration/ExploreSummary";
 import { simulatedCells, walkingRoute } from "../features/exploration/simulation";
 import LandmarkCelebration from "../features/landmarks/LandmarkCelebration";
 import { findLandmark, type Landmark } from "../features/landmarks/catalog";
 import { findIndiaLandmark } from "../features/landmarks/indiaCatalog";
-import type { MapEvent } from "../features/map/mapBridge";
+import type { MapCommand, MapEvent } from "../features/map/mapBridge";
 import MapControls from "../features/map/MapControls";
 import MapSearch from "../features/map/MapSearch";
 import MapView, { type MapHandle } from "../features/map/MapView";
-import { useMapData } from "../features/map/useMapData";
+import MapData from "../features/map/MapData";
 import PlacePanel, { type PlaceSelection } from "../features/places/PlacePanel";
 import BrandImage from "../features/profile/BrandImage";
 import { useBrandLogo } from "../features/profile/branding";
 import { enableTracking, report, statusText, updatePreferences, useSession } from "../store/session";
-import { colors } from "../theme/color";
+import RunOverlay from "./RunScreen";
+import { useColors, themedStyles } from "../theme/useTheme";
 
 const modes: { value: Mode; label: string; description: string }[] = [
   { value: "explore", label: "Explore", description: "Reveal new territory as you travel" },
@@ -39,15 +49,27 @@ const ranges: Range[] = ["Today", "Week", "Month", "All time"];
 const heatMetrics = ["Time spent", "Travel density"] as const;
 
 export default function ExploreScreen() {
+  const colors = useColors();
+  const styles = useStyles();
+  const local = useLocalStyles();
+  const reduceMotion = useReducedMotion();
   const { top, bottom } = useSafeAreaInsets();
   const { source: logo } = useBrandLogo();
   const map = useRef<MapHandle>(null);
+  const runAutoFit = useRef(true);
+  const [runMode, setRunMode] = useState(false);
+  const [historyEntry, setHistoryEntry] = useState<string>();
+  const { mode: entryMode, history } = useLocalSearchParams<{ mode?: string; history?: string }>();
   const didCenter = useRef(false);
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState(false);
   const [bounds, setBounds] = useState<Bounds | null>(null);
+  const [mapMoving, setMapMoving] = useState(false);
+  const focused = useIsFocused();
   const follow = useSession(state => state.following);
-  const [sheet, setSheet] = useState(0);
+  const [sheet, setSheet] = useState(-1);
+  const drawerIndex = useSharedValue(-1);
+  const [hudHidden, setHudHidden] = useState(false);
   const [panel, setPanel] = useState<"layers" | null>(null);
   const countCompassClick = useEggClicks(interfaceEggs.compass, 6);
   const [searchPin, setSearchPin] = useState<Point | null>(null);
@@ -59,7 +81,7 @@ export default function ExploreScreen() {
   const [previewPoint, setPreviewPoint] = useState<Point | null>(null);
   const [previewRoute, setPreviewRoute] = useState<Point[] | null>(null);
   const status = useSession(state => state.status);
-  const fix = useSession(state => state.fix);
+  const canFollow = useSession(state => panel === "layers" && state.fix !== null);
   const places = useSession(state => state.places);
   const target = useSession(state => state.target);
   const mode = useSession(state => state.preferences.mode);
@@ -71,7 +93,25 @@ export default function ExploreScreen() {
   const [indiaUnlock, setIndiaUnlock] = useState<{ id: string; name: string } | null>(null);
   const unlockedName = recentLandmark ? findLandmark(recentLandmark.id)?.name ??
     (indiaUnlock?.id === recentLandmark.id ? indiaUnlock.name : "Landmark discovered") : undefined;
-  useMapData(map, ready, bounds, range, heatMetric === "Time spent" ? "seconds" : "samples", preview);
+
+  const hudCollapse = useDerivedValue(() => reduceMotion ? Number(drawerIndex.get() > -0.6) :
+    interpolate(drawerIndex.get(), [-1, -0.2], [0, 1], "clamp"));
+  const toolbarMotion = useAnimatedStyle(() => {
+    const progress = hudCollapse.get();
+    return { transform: [{ translateY: -(top + 136) * progress }, { scale: 1 - 0.05 * progress }] };
+  });
+  const controlsMotion = useAnimatedStyle(() => {
+    const progress = hudCollapse.get();
+    return { transform: [{ translateX: 76 * progress }, { scale: 1 - 0.12 * progress }] };
+  });
+
+  const syncHudVisibility = useCallback((hidden: boolean) => {
+    setHudHidden(hidden);
+    if (hidden) Keyboard.dismiss();
+  }, []);
+  useAnimatedReaction(() => drawerIndex.get() > -0.9, (hidden, previous) => {
+    if (hidden !== previous) scheduleOnRN(syncHudVisibility, hidden);
+  });
 
   useEffect(() => {
     if (!previewRoute) return;
@@ -103,12 +143,54 @@ export default function ExploreScreen() {
     return () => { active = false; clearTimeout(timer); };
   }, [recentLandmark]);
 
+  const startRun = useCallback((entry?: string) => {
+    Keyboard.dismiss();
+    runAutoFit.current = true;
+    setSheet(-1);
+    setMapMoving(false);
+    setHistoryEntry(entry);
+    setRunMode(true);
+  }, []);
+
+  const exitRun = useCallback(() => {
+    drawerIndex.set(-1);
+    setHudHidden(false);
+    setRunMode(false);
+  }, [drawerIndex]);
+
+  const retryMap = useCallback(() => {
+    setReady(false);
+    setFailure(false);
+    map.current?.reload();
+  }, []);
+
+  useEffect(() => {
+    if (entryMode !== "run") return;
+    const frame = requestAnimationFrame(() => {
+      startRun(history || undefined);
+      router.setParams({ mode: "", history: "" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [entryMode, history, startRun]);
+
+  useEffect(() => {
+    if (ready && !runMode) map.current?.send({ type: "runMode", active: false });
+  }, [ready, runMode]);
+
   const handleEvent = useCallback((event: MapEvent) => {
     switch (event.type) {
-      case "ready": setReady(true); setFailure(false); break;
+      case "ready": setReady(true); setFailure(false); setMapMoving(false); break;
       case "error": setReady(false); setFailure(true); break;
-      case "gesture": Keyboard.dismiss(); didCenter.current = true; useSession.setState({ following: false }); break;
-      case "viewport": setBounds(event.bounds); break;
+      case "gesture":
+        if (runMode) { runAutoFit.current = false; break; }
+        Keyboard.dismiss();
+        didCenter.current = true;
+        setMapMoving(true);
+        if (useSession.getState().following) useSession.setState({ following: false });
+        break;
+      case "viewport":
+        if (!runMode) { setBounds(event.bounds); setMapMoving(false); }
+        break;
       case "searchPin": {
         if (searchPin) { tap(); setSelection({ point: searchPin }); }
         break;
@@ -129,29 +211,37 @@ export default function ExploreScreen() {
         break;
       }
     }
-  }, [searchPin]);
+  }, [runMode, searchPin]);
 
   useEffect(() => {
     if (ready) map.current?.send({ type: "searchPin", point: searchPin });
   }, [ready, searchPin]);
 
   useEffect(() => {
-    if (!ready) return;
-    const current = previewPoint ?? fix;
-    const point = current ? { latitude: current.latitude, longitude: current.longitude } : null;
-    map.current?.send({ type: "location", point, heading: previewPoint ? null : fix?.heading ?? null, follow });
-    if (fix && !previewPoint && !didCenter.current && !target) {
-      didCenter.current = true;
-      map.current?.send({ type: "center", point: { latitude: fix.latitude, longitude: fix.longitude }, zoom: 16 });
+    if (!ready || runMode || !focused) return;
+    function syncLocation({ fix, following, target }: ReturnType<typeof useSession.getState>) {
+      const current = previewPoint ?? fix;
+      const point = current ? { latitude: current.latitude, longitude: current.longitude } : null;
+      const marker: MapCommand = { type: "location", point, heading: previewPoint ? null : fix?.heading ?? null, follow: following };
+      if (point && !previewPoint && !didCenter.current && !target) {
+        didCenter.current = true;
+        map.current?.send(marker, { type: "center", point, zoom: 16 });
+      } else {
+        map.current?.send(marker);
+      }
     }
-  }, [ready, fix, follow, previewPoint, target]);
+    syncLocation(useSession.getState());
+    return useSession.subscribe((state, previous) => {
+      if (state.following !== previous.following || (!previewPoint && state.fix !== previous.fix)) syncLocation(state);
+    });
+  }, [ready, runMode, focused, previewPoint]);
 
   useEffect(() => {
-    if (!ready || !target) return;
+    if (!ready || !target || runMode || !focused) return;
     didCenter.current = true;
     map.current?.send({ type: "center", point: target, zoom: 16 });
     useSession.setState({ target: null });
-  }, [ready, target]);
+  }, [ready, runMode, focused, target]);
 
   const requestLocation = useCallback(() => {
     if (status === "blocked" || status === "off") void Linking.openSettings().catch(report);
@@ -170,58 +260,74 @@ export default function ExploreScreen() {
   }, []);
 
   function locate() {
+    const { fix } = useSession.getState();
     if (fix) map.current?.send({ type: "center", point: fix, zoom: 16 });
     else requestLocation();
   }
 
-  function showPlace(place: Place) {
+  const showPlace = useCallback((place: Place) => {
     didCenter.current = true;
     useSession.setState({ following: false, target: { latitude: place.latitude, longitude: place.longitude } });
     setPanel(null);
     setSelection(null);
     if (mode === "heatmap" || mode === "normal") void updatePreferences({ mode: "places" }).catch(report);
-  }
+  }, [mode]);
 
-  function showLandmark(entry: Landmark) {
+  const showLandmark = useCallback((entry: Landmark) => {
     useSession.setState({ target: { latitude: entry.latitude, longitude: entry.longitude }, following: false });
-  }
+  }, []);
+
+  const showPoint = useCallback((point: Point) => {
+    setSearchPin(point);
+    const egg = eggForPoint(point);
+    if (egg) void discoverEgg(egg);
+    useSession.setState({ target: point, following: false });
+  }, []);
   return <View style={local.root}>
     <View style={StyleSheet.absoluteFill}><MapView ref={map} onEvent={handleEvent} /></View>
-    {sheet < 2 && <>
-      <View style={[local.top, { top: top + 12 }]}>
+    <MapData map={map} ready={ready} bounds={bounds} range={range} metric={heatMetric === "Time spent" ? "seconds" : "samples"}
+      preview={preview} exploring={focused && !runMode && !mapMoving} />
+    {!runMode && <>
+      <Animated.View style={[local.top, { top: top + 12 }, toolbarMotion]}
+        pointerEvents={hudHidden ? "none" : "box-none"} accessibilityElementsHidden={hudHidden}
+        importantForAccessibility={hudHidden ? "no-hide-descendants" : "auto"}>
         <View style={local.toolbar}>
-          <MapSearch places={places} onPlace={showPlace} onLandmark={showLandmark} onPoint={point => {
-            setSearchPin(point);
-            const egg = eggForPoint(point);
-            if (egg) void discoverEgg(egg);
-            useSession.setState({ target: point, following: false });
-          }} />
+          <MapSearch places={places} onPlace={showPlace} onLandmark={showLandmark} onPoint={showPoint} />
           <IconButton label="Open profile" size={48} onPress={() => { Keyboard.dismiss(); router.push("/profile"); }}><BrandImage source={logo} style={local.profileLogo} /></IconButton>
         </View>
-        {preview ? <View style={local.status}><Text style={styles.secondary}>Simulation</Text></View> :
+        {preview ? <Surface style={local.status}><Text style={styles.secondary}>Simulation</Text></Surface> :
           status !== "live" && <Pressable accessibilityRole="button" onPress={requestLocation} style={local.status}>
             <View style={local.statusDot} /><Text style={styles.secondary}>{statusText[status]}</Text>
           </Pressable>}
-      </View>
-      <View style={[local.controls, { top: top + 77 }]}>
-        <MapControls onZoom={amount => map.current?.send({ type: "zoom", amount })}
-          onReset={() => { map.current?.send({ type: "north" }); countCompassClick(); }}
-          onLayers={() => { Keyboard.dismiss(); setPanel("layers"); }} onLocate={locate} following={follow} compact={sheet > 0}
-          onFollow={() => { if (fix) useSession.setState({ following: !follow }); else requestLocation(); }} />
-      </View>
+      </Animated.View>
+      <Animated.View style={[local.controls, { top: top + 77 }, controlsMotion]}
+        pointerEvents={hudHidden ? "none" : "box-none"} accessibilityElementsHidden={hudHidden}
+        importantForAccessibility={hudHidden ? "no-hide-descendants" : "auto"}>
+        <MapControls onReset={() => { map.current?.send({ type: "north" }); countCompassClick(); }}
+          onLayers={() => { Keyboard.dismiss(); setPanel("layers"); }} onLocate={locate} following={follow}
+          onRun={startRun}
+          onFollow={() => { if (useSession.getState().fix) useSession.setState({ following: !follow }); else requestLocation(); }} />
+      </Animated.View>
     </>}
-    {failure && <View style={local.error}>
+    {!runMode && failure && <Surface style={local.error}>
       <Text style={styles.text}>The vector map couldn’t load.</Text>
-      <Button label="Retry map" onPress={() => { setFailure(false); map.current?.reload(); }} />
-    </View>}
-    <ExploreSummary position={sheet} onChange={setSheet} onTrack={toggleTracking} onSave={saveCurrentLocation} />
-    {(unlockedName || (award && sheet === 0)) && <View pointerEvents="none" accessibilityLiveRegion="polite" style={[local.award, { bottom: Math.max(bottom, 10) + 108 }]}>
-      {recentLandmark && <LandmarkCelebration key={recentLandmark.id + recentLandmark.timestamp} />}
-      {unlockedName ? <LandmarkIcon size={22} color={colors.text} /> : earnedMilestone ?
-        <BadgeImage key={earnedMilestone.id} id={earnedMilestone.id} size={34} /> : <Award size={22} color={colors.text} />}
-      <View style={local.awardText}><Text style={styles.text} numberOfLines={2}>{unlockedName ?? earnedMilestone?.name}</Text>
-        <Text style={styles.secondary}>{unlockedName ? "Location unlocked" : `Achievement unlocked · +${award?.xp} XP`}</Text></View>
-    </View>}
+      <Button label="Retry map" onPress={retryMap} />
+    </Surface>}
+    {!runMode && <ExploreSummary position={sheet} animatedIndex={drawerIndex} onChange={setSheet} onTrack={toggleTracking}
+      onSave={saveCurrentLocation} onRun={startRun} />}
+    <RunOverlay active={runMode} map={map} mapStatus={failure ? "error" : ready ? "ready" : "loading"}
+      autoFit={runAutoFit} historyEntry={historyEntry} onRetry={retryMap} onExit={exitRun} />
+    {!runMode && (unlockedName || (award && sheet === -1)) && <Animated.View pointerEvents="none"
+      entering={reduceMotion ? undefined : enterPop} exiting={reduceMotion ? undefined : exitDrop}
+      style={[local.awardPosition, { bottom: Math.max(bottom, 10) + exploreDockHeight + 16 }]}>
+      <Surface accessibilityLiveRegion="polite" style={local.award}>
+        {recentLandmark && <LandmarkCelebration key={recentLandmark.id + recentLandmark.timestamp} />}
+        {unlockedName ? <LandmarkIcon size={22} color={colors.text} /> : earnedMilestone ?
+          <BadgeImage key={earnedMilestone.id} id={earnedMilestone.id} size={34} /> : <Award size={22} color={colors.text} />}
+        <View style={local.awardText}><Text style={styles.text} numberOfLines={2}>{unlockedName ?? earnedMilestone?.name}</Text>
+          <Text style={styles.secondary}>{unlockedName ? "Location unlocked" : `Achievement unlocked · +${award?.xp} XP`}</Text></View>
+      </Surface>
+    </Animated.View>}
     {panel === "layers" && <Panel title="Map layers" onClose={() => setPanel(null)}>
       {modes.map(item => <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: mode === item.value }}
         style={[local.result, mode === item.value && local.selected]} onPress={() => { tap(); void updatePreferences({ mode: item.value }).catch(report); }}>
@@ -230,12 +336,13 @@ export default function ExploreScreen() {
       </Pressable>)}
       {mode === "heatmap" && <>
         <Chips items={ranges} selected={range} onChange={setRange} />
-        <Chips items={heatMetrics} selected={heatMetric} onChange={setHeatMetric} />
+        <SegmentedControl items={heatMetrics} selected={heatMetric} onChange={setHeatMetric} />
       </>}
-      <Button label={follow ? "Turn off follow mode" : "Follow my location"} disabled={!fix} onPress={() => useSession.setState({ following: !follow })} />
+      <Button label={follow ? "Turn off follow mode" : "Follow my location"} disabled={!canFollow}
+        onPress={() => useSession.setState({ following: !follow })} />
       {__DEV__ && <Button label={preview ? "End simulated walk" : "Preview a simulated walk"} onPress={() => {
         if (preview) { setPreviewRoute(null); setPreview(null); setPreviewPoint(null); setPanel(null); return; }
-        const origin = fix ?? { latitude: bounds ? (bounds.south + bounds.north) / 2 : 20.2961,
+        const origin = useSession.getState().fix ?? { latitude: bounds ? (bounds.south + bounds.north) / 2 : 20.2961,
           longitude: bounds ? (((bounds.west + bounds.east) / 2 + 180) % 360 + 360) % 360 - 180 : 85.8245 };
         const route = walkingRoute(origin);
         setPreview(simulatedCells(route.slice(0, 1)));
@@ -247,10 +354,11 @@ export default function ExploreScreen() {
         setPanel(null);
       }} />}
     </Panel>}
-    {searchPin && sheet === 0 && !selection && <View style={[local.pinActions, { bottom: Math.max(bottom, 10) + 106 }]}>
+    {!runMode && searchPin && sheet === -1 && !selection && <Animated.View entering={reduceMotion ? undefined : enterLift}
+      style={[local.pinActions, { bottom: Math.max(bottom, 10) + exploreDockHeight + 16 }]}>
       <Button label="Save pin" kind="primary" onPress={() => setSelection({ point: searchPin })} />
       <Button label="Clear" onPress={() => setSearchPin(null)} />
-    </View>}
+    </Animated.View>}
     {selection && <PlacePanel selection={selection} onClose={() => setSelection(null)} onMap={showPlace}
       onSaved={() => { if (selection.point === searchPin) setSearchPin(null); }} />}
     {landmark && <Panel title={landmarkUnlocked ? landmark.name : "Undiscovered landmark"} onClose={() => setLandmark(null)}>
@@ -273,21 +381,21 @@ export default function ExploreScreen() {
   </View>;
 }
 
-const local = StyleSheet.create({
+const useLocalStyles = themedStyles(colors => StyleSheet.create({
   pinActions: { position: "absolute", alignSelf: "center", flexDirection: "row", gap: 8, zIndex: 6 },
   root: { flex: 1, backgroundColor: colors.background },
   top: { position: "absolute", left: 16, right: 16, gap: 7, alignItems: "flex-start", zIndex: 6 },
   brandDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.text },
   toolbar: { flexDirection: "row", alignSelf: "stretch", alignItems: "flex-start", gap: 8, zIndex: 2 },
-  profileLogo: { width: 38, height: 38, borderRadius: 11 },
-  status: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 11, paddingVertical: 5,
-    backgroundColor: colors.background, borderRadius: 10, minHeight: 34 },
+  profileLogo: { width: 38, height: 38, borderRadius: corners.control },
+  status: { backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 11, paddingVertical: 5,
+    overflow: "hidden", borderRadius: corners.surface, minHeight: 34 },
   statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.location },
   controls: { position: "absolute", right: 16 },
-  error: { position: "absolute", left: 24, right: 76, top: "42%", padding: 15, borderRadius: 15, gap: 8, backgroundColor: colors.surface },
-  result: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48, padding: 10, borderRadius: 12 },
+  error: { position: "absolute", left: 24, right: 76, top: "42%", padding: 15, gap: 8 },
+  result: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48, padding: 10, borderRadius: corners.control },
   selected: { backgroundColor: colors.elevated },
-  award: { position: "absolute", left: 16, maxWidth: "72%", flexDirection: "row", alignItems: "center",
-    gap: 9, padding: 12, borderRadius: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  awardPosition: { position: "absolute", left: 16, maxWidth: "72%" },
+  award: { flexDirection: "row", alignItems: "center", gap: 9, padding: 12, borderRadius: corners.surface },
   awardText: { flexShrink: 1 },
-});
+}));

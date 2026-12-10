@@ -1,15 +1,20 @@
+import Toggle from "../../components/ui/Toggle";
+import { corners } from "../../theme/corners";
 import { useEffect, useState } from "react";
-import { AppState, Linking, StyleSheet, Switch, Text, View } from "react-native";
+import { AppState, Linking, StyleSheet, Text, View } from "react-native";
 import { Award, Landmark as LandmarkIcon } from "lucide-react-native";
 import Panel from "../../components/ui/Panel";
-import { Button, styles } from "../../components/ui/primitives";
+import { Button, useStyles } from "../../components/ui/primitives";
 import { updatePreferences, useSession } from "../../store/session";
-import { colors } from "../../theme/color";
+import { useColors, themedStyles } from "../../theme/useTheme";
 import { milestones } from "../achievements/milestones";
 import { findLandmark } from "../landmarks/catalog";
 import { getExplorationAlertPermission, notificationOptions, requestExplorationAlerts, sendTestAlert, syncReminders } from "./notifications";
 
 export default function NotificationPanel({ onClose }: { onClose: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const local = useLocalStyles();
   const enabled = useSession(state => state.preferences.notifications);
   const awards = useSession(state => state.summary?.unlocked);
   const landmarks = useSession(state => state.unlockedLandmarks);
@@ -71,7 +76,7 @@ export default function NotificationPanel({ onClose }: { onClose: () => void }) 
         <Text style={styles.heading}>Exploration alerts</Text>
         <Text style={styles.secondary}>Landmark discoveries and earned achievements</Text>
       </View>
-      <Switch trackColor={{ false: colors.elevated, true: "#777777" }} accessibilityLabel="Exploration alerts" value={Boolean(enabled & notificationOptions.unlocks)} disabled={busy}
+      <Toggle accessibilityLabel="Exploration alerts" value={Boolean(enabled & notificationOptions.unlocks)} disabled={busy}
         onValueChange={value => void change(notificationOptions.unlocks, value)} />
     </View>
     <View style={[styles.row, local.setting]}>
@@ -79,7 +84,7 @@ export default function NotificationPanel({ onClose }: { onClose: () => void }) 
         <Text style={styles.heading}>Daily walk reminder</Text>
         <Text style={styles.secondary}>Every day at 6:00 PM</Text>
       </View>
-      <Switch trackColor={{ false: colors.elevated, true: "#777777" }} accessibilityLabel="Daily walk reminder" value={Boolean(enabled & notificationOptions.walk)}
+      <Toggle accessibilityLabel="Daily walk reminder" value={Boolean(enabled & notificationOptions.walk)}
         disabled={busy} onValueChange={value => void change(notificationOptions.walk, value)} />
     </View>
     <View style={[styles.row, local.setting]}>
@@ -87,7 +92,7 @@ export default function NotificationPanel({ onClose }: { onClose: () => void }) 
         <Text style={styles.heading}>Nearby suggestions</Text>
         <Text style={styles.secondary}>Occasional ideas while location tracking is on</Text>
       </View>
-      <Switch trackColor={{ false: colors.elevated, true: "#777777" }} accessibilityLabel="Nearby suggestions" value={Boolean(enabled & notificationOptions.nearby)}
+      <Toggle accessibilityLabel="Nearby suggestions" value={Boolean(enabled & notificationOptions.nearby)}
         disabled={busy} onValueChange={value => void change(notificationOptions.nearby, value)} />
     </View>
     {permission === "blocked" && <Button label="Open device settings" onPress={() => {
@@ -107,8 +112,8 @@ export default function NotificationPanel({ onClose }: { onClose: () => void }) 
   </Panel>;
 }
 
-const local = StyleSheet.create({
-  setting: { backgroundColor: colors.elevated, minHeight: 60, paddingHorizontal: 12, borderRadius: 13 },
+const useLocalStyles = themedStyles(colors => StyleSheet.create({
+  setting: { backgroundColor: colors.elevated, minHeight: 60, paddingHorizontal: 12, borderRadius: corners.surface },
   recentTitle: { marginTop: 5 },
   event: { minHeight: 42, paddingHorizontal: 3, paddingBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-});
+}));

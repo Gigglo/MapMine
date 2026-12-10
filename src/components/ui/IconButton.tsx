@@ -1,21 +1,25 @@
-import { Pressable, StyleSheet } from "react-native";
+import { corners } from "../../theme/corners";
+import { StyleSheet } from "react-native";
 import type { ReactNode } from "react";
 import { tap } from "./primitives";
-import { colors } from "../../theme/color";
+import { ActionIcon, IconAction } from "./IconMotion";
+import { useButtonSurfaces } from "./ButtonSurface";
 
-export default function IconButton({ children, onPress, onLongPress, size = 46, label }: {
-  children: ReactNode; onPress: () => void; onLongPress?: () => void; size?: number; label: string;
+export default function IconButton({ children, onPress, onLongPress, size = 46, label, inset = false }: {
+  children: ReactNode; onPress: () => void; onLongPress?: () => void; size?: number; label: string; inset?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+  const buttons = useButtonSurfaces();
+  return <IconAction accessibilityRole="button" accessibilityLabel={label}
     onLongPress={onLongPress ? () => { tap(); onLongPress(); } : undefined}
     accessibilityActions={onLongPress ? [{ name: "longpress", label: "Toggle follow location" }] : undefined}
     onAccessibilityAction={event => { if (event.nativeEvent.actionName === "longpress") onLongPress?.(); }}
-    style={({ pressed }) => [styles.button, { width: size, height: size }, pressed && { opacity: 0.65 }]}
+    style={({ pressed }) => [styles.button, buttons.compact, inset ? styles.inset : buttons.floating,
+      { width: size, height: size, borderRadius: inset ? corners.control : corners.surface }, pressed && buttons.pressed]}
     onPress={() => { tap(); onPress(); }}>
-    {children}
-  </Pressable>;
+    <ActionIcon>{children}</ActionIcon>
+  </IconAction>;
 }
 const styles = StyleSheet.create({
-  button: { backgroundColor: colors.surface, borderRadius: 15, borderWidth: 1,
-    borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  button: { alignItems: "center", justifyContent: "center" },
+  inset: { borderWidth: 0, backgroundColor: "transparent" },
 });

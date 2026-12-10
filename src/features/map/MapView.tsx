@@ -1,6 +1,7 @@
-import { memo, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { memo, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { StyleSheet } from "react-native";
 import { WebView } from "react-native-webview";
+import { useLightTheme } from "../../theme/useTheme";
 import { html } from "./maphtml";
 import { parseEvent, type MapCommand, type MapEvent } from "./mapBridge";
 
@@ -8,8 +9,13 @@ export type MapHandle = { send: (...commands: MapCommand[]) => void; reload: () 
 const source = { html };
 const origins = ["*"];
 
-export default memo(function MapView({ ref, onEvent }: { ref: Ref<MapHandle>; onEvent: (event: MapEvent) => void }) {
+export default memo(function MapView({ ref, onEvent }: {
+  ref: Ref<MapHandle>; onEvent: (event: MapEvent) => void;
+}) {
   const webView = useRef<WebView<Record<never, never>>>(null);
+  const light = useLightTheme();
+  const themeScript = `document.documentElement.classList.toggle("light-map", ${light}); true;`;
+  useEffect(() => { webView.current?.injectJavaScript(themeScript); }, [themeScript]);
   const [instance, setInstance] = useState(0);
   useImperativeHandle(ref, () => ({
     send: (...commands) => {
@@ -26,6 +32,7 @@ export default memo(function MapView({ ref, onEvent }: { ref: Ref<MapHandle>; on
       originWhitelist={origins}
       source={source}
       onShouldStartLoadWithRequest={event => event.url === "about:blank" || event.url.startsWith("data:text/html")}
+      onLoadEnd={() => webView.current?.injectJavaScript(themeScript)}
       onMessage={event => {
         const value = parseEvent(event.nativeEvent.data);
         if (value) onEvent(value);
@@ -38,10 +45,10 @@ export default memo(function MapView({ ref, onEvent }: { ref: Ref<MapHandle>; on
       allowFileAccess={false}
       javaScriptCanOpenWindowsAutomatically={false}
       setSupportMultipleWindows={false}
-      style={styles.map}
+      style={[styles.map, light && styles.light]}
     />
   );
 });
 
-const styles = StyleSheet.create({ map: { flex: 1, backgroundColor: "#101010" } });
+const styles = StyleSheet.create({ map: { flex: 1, backgroundColor: "#101010" }, light: { backgroundColor: "#EFEFEF" } });
 

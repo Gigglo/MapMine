@@ -3,8 +3,8 @@ import type { SQLiteDatabase } from "expo-sqlite";
 export async function migrate(db: SQLiteDatabase) {
   await db.execAsync("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;");
   const version = await db.getFirstAsync<{ user_version: number }>("PRAGMA user_version");
-  if (version?.user_version === 7) return;
-  if (!version || ![0, 1, 2, 3, 4, 5, 6].includes(version.user_version)) throw new Error("Unsupported MapMine database version");
+  if (version?.user_version === 10) return;
+  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version.user_version)) throw new Error("Unsupported MapMine database version");
   await db.withTransactionAsync(async () => {
     if (version.user_version === 0) await db.execAsync(`
       CREATE TABLE explored_cells (id TEXT PRIMARY KEY, latitude REAL NOT NULL, longitude REAL NOT NULL, area REAL NOT NULL, day TEXT NOT NULL);
@@ -41,9 +41,20 @@ export async function migrate(db: SQLiteDatabase) {
     if (version.user_version < 6) await db.execAsync(
       "CREATE INDEX completed_journeys_started ON journeys(started DESC) WHERE meters >= 10"
     );
+    if (version.user_version < 7) await db.execAsync(
+      "ALTER TABLE user_preferences ADD COLUMN walkthrough_seen INTEGER NOT NULL DEFAULT 0"
+    );
+    if (version.user_version < 8) await db.execAsync(`
+      CREATE TABLE runs (started INTEGER PRIMARY KEY, ended INTEGER NOT NULL, meters REAL NOT NULL,
+        top_speed REAL NOT NULL, steps INTEGER, route TEXT);
+    `);
+    if (version.user_version < 9) await db.execAsync(`
+      ALTER TABLE user_preferences ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark' CHECK(theme IN ('dark','light'));
+    `);
     await db.execAsync(`
-      ALTER TABLE user_preferences ADD COLUMN walkthrough_seen INTEGER NOT NULL DEFAULT 0;
-      PRAGMA user_version=7;
+      ALTER TABLE user_preferences ADD COLUMN swipe_target TEXT NOT NULL DEFAULT 'Exploration'
+        CHECK(swipe_target IN ('Exploration','Run','Places','Activity','Achievements'));
+      PRAGMA user_version=10;
     `);
   });
 }

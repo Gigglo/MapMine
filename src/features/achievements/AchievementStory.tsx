@@ -1,3 +1,4 @@
+import { corners } from "../../theme/corners";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Navigation, Share2 } from "lucide-react-native";
@@ -7,8 +8,7 @@ import * as Sharing from "expo-sharing";
 import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Panel from "../../components/ui/Panel";
-import { Button, styles } from "../../components/ui/primitives";
-import { colors } from "../../theme/color";
+import { Button, useStyles } from "../../components/ui/primitives";
 import { readAchievementRoute, type RoutePoint, type Unlock } from "../../database/repository";
 import RouteMap from "../activity/RouteMap";
 import BadgeImage from "./BadgeImage";
@@ -29,6 +29,7 @@ async function exportStory(card: ComponentRef<typeof View>) {
 }
 
 export default function AchievementStory({ milestone, award, onClose }: EarnedStory & { onClose: () => void }) {
+  const styles = useStyles();
   const posthog = usePostHog();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -76,7 +77,7 @@ export default function AchievementStory({ milestone, award, onClose }: EarnedSt
 
   return <Panel title="Share achievement" onClose={onClose}>
     <View ref={card} collapsable={false} onLayout={() => setLaidOut(true)}
-      style={[local.card, { width, height: dimensions.height * unit, padding: 17 * unit, borderRadius: 13 * unit }]}>
+      style={[local.card, { width, height: dimensions.height * unit, padding: 17 * unit, borderRadius: corners.surface * unit }]}>
       <View style={local.line}>
         <Text allowFontScaling={false} style={[local.brand, { fontSize: 17 * unit }]}>MapMine</Text>
         <Text allowFontScaling={false} style={[local.kicker, { fontSize: 9 * unit }]}>ACHIEVEMENT UNLOCKED</Text>
@@ -90,7 +91,7 @@ export default function AchievementStory({ milestone, award, onClose }: EarnedSt
         </View>
         <View style={[local.artwork, { width: 108 * unit, gap: 7 * unit }]}>
           <BadgeImage id={milestone.id} size={32 * unit} onReady={() => setBadgeReady(true)} />
-          {(points === undefined || points.length > 0) && <View style={[local.mapFrame, { borderRadius: 5 * unit }]}>
+          {(points === undefined || points.length > 0) && <View style={[local.mapFrame, { borderRadius: corners.detail * unit }]}>
             {points ? <RouteMap points={points} onMapReady={setMapReady} />
               : <View style={local.emptyMap}><Navigation size={15 * unit} color="#aaa" /></View>}
           </View>}
@@ -102,7 +103,7 @@ export default function AchievementStory({ milestone, award, onClose }: EarnedSt
       </View>
     </View>
     <Button label={busy ? "Preparing image..." : "Share card"} kind="primary" disabled={!canShare}
-      icon={<Share2 color={colors.background} size={16} />} onPress={() => {
+      icon={Share2} onPress={() => {
         posthog.capture("button_pressed", { button_name: "share_achievement_card" });
         void share();
       }} />

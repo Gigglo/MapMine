@@ -53,7 +53,11 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(parseCoordinates("20, -181"), undefined);
     assert.equal(parseCoordinates("Cafe 20, 85"), undefined);
     assert.equal((await repo.readPreferences()).walkthroughSeen, 0);
-    await repo.setPreferences({ walkthroughSeen: 1 });
+    assert.equal((await repo.readPreferences()).theme, "dark");
+    assert.equal((await repo.readPreferences()).swipeTarget, "Exploration");
+    await repo.setPreferences({ walkthroughSeen: 1, theme: "light", swipeTarget: "Run" });
+    assert.equal((await repo.readPreferences()).swipeTarget, "Run");
+    assert.equal((await repo.readPreferences()).theme, "light");
     assert.equal((await repo.readPreferences()).walkthroughSeen, 1);
     assert.equal((await repo.readPreferences()).notifications, 0);
     await repo.setPreferences({ notifications: 1 });
@@ -119,7 +123,7 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(activity.stats.meters, 12);
     assert.equal(activity.visits, 1);
     assert.deepEqual(activity.journeys.map(journey => journey.id), [first.journey]);
-    assert.deepEqual(activity.points.map(point => point.timestamp), [time, time + 4000]);
+    assert.equal(Object.hasOwn(activity, "points"), false);
     assert.deepEqual((await repo.readAchievementRoute(time)).map(point => point.timestamp), [time]);
     const replay = routeGeometry([
       { ...point, longitude: 179.999, journey: 1, timestamp: time },
@@ -155,17 +159,54 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(range.visits, 2);
     assert.equal((await repo.readActivityRange("2000-01-01", "2000-01-30")).visits, 0);
     await repo.deletePlace(otherPlace);
+    const latestRun = { started: Date.now() - 1000, ended: Date.now(), meters: 1500, topSpeed: 4, steps: null,
+      legs: [[{ latitude: 20, longitude: 85 }], [{ latitude: 20.01, longitude: 85.01 }]] };
+    const olderRun = { ...latestRun, started: latestRun.started - 86_400_000 * 8,
+      ended: latestRun.ended - 86_400_000 * 8, meters: 1000, topSpeed: 5, steps: 1100 };
+    assert.equal((await repo.readRunHistory()).records, null);
+    await repo.saveRun(latestRun);
+    await repo.saveRun(olderRun);
+    await repo.saveRun({ ...latestRun, meters: 9999 });
+    const runHistory = await repo.readRunHistory();
+    assert.deepEqual(runHistory.runs.map(run => run.started), [latestRun.started, olderRun.started]);
+    assert.deepEqual({ ...runHistory.records }, { meters: 1500, topSpeed: 5, steps: 1100 });
+    assert.deepEqual(await repo.readRun(latestRun.started), latestRun);
+    await repo.pruneHistory(7);
+    assert.equal((await repo.readRun(olderRun.started)).legs, null);
+    assert.deepEqual((await repo.readRunHistory()).runs.map(run => run.hasRoute), [1, 0]);
+    assert.deepEqual((await repo.exportData()).runs.find(run => run.started === latestRun.started), latestRun);
+    await repo.deleteRun(olderRun.started);
+    await repo.deleteRun(olderRun.started);
+    assert.equal(await repo.readRun(olderRun.started), null);
+    const remainingHistory = await repo.readRunHistory();
+    assert.deepEqual(remainingHistory.runs.map(run => run.started), [latestRun.started]);
+    assert.deepEqual({ ...remainingHistory.records }, { meters: 1500, topSpeed: 4, steps: null });
+
+    const today = new Date(2030, 0, 10, 12).getTime();
+    const yesterday = new Date(2030, 0, 9, 12).getTime();
+    await repo.saveRun({ ...latestRun, started: yesterday - 4000, ended: yesterday - 1000 });
+    await repo.saveRun({ ...latestRun, started: yesterday - 2000, ended: yesterday });
+    assert.deepEqual(await repo.readRunStreak(today), { count: 1, today: "2030-01-10", days: ["2030-01-09"] });
+    await repo.saveRun({ ...latestRun, started: today - 1000, ended: today });
+    assert.equal((await repo.readRunStreak(today)).count, 2);
+    assert.equal((await repo.readRunStreak(new Date(2030, 0, 12, 12).getTime())).count, 0);
+    await repo.deleteRun(today - 1000);
+    assert.equal((await repo.readRunStreak(today)).count, 1);
+    assert.equal((await repo.exportData()).runs.some(run => run.started === today - 1000), false);
+
     await repo.clearHistory(false);
     const filtered = await repo.exportData();
     assert.equal(filtered.samples.length, 0);
     assert.equal(filtered.journeys.length, 0);
+    assert.equal(filtered.runs.length, 0);
+    assert.equal((await repo.readRunStreak(today)).count, 0);
     assert.equal(filtered.visits.length, 0);
     assert.equal(filtered.heat.length, 0);
     assert.equal(filtered.cells.length, cells.length);
     assert.equal(filtered.landmarks.length, 1);
     const historical = await repo.readDayActivity(date);
     assert.equal(historical.stats.meters, 12);
-    assert.equal(historical.points.length, 0);
+    assert.deepEqual(await repo.readAchievementRoute(time), []);
 
     await repo.clearHistory(true);
     const reset = await repo.exportData();

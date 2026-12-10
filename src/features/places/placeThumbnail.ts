@@ -28,7 +28,7 @@ async function makeThumbnail(jpeg: string) {
   const original = await cachedPhoto(jpeg);
   let thumb: File | undefined;
   try {
-    const image = await ImageManipulator.manipulate(original.uri).resize({ width: 112 }).renderAsync();
+    const image = await ImageManipulator.manipulate(original.uri).resize({ width: 384 }).renderAsync();
     const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.7, base64: true });
     if (saved.uri.startsWith("file:")) thumb = new File(saved.uri);
     return saved.base64 ?? jpeg;

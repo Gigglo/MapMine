@@ -16,14 +16,18 @@ export const html = `
 <style>
 html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; overflow: hidden; }
 .maplibregl-ctrl-top-left { top: 192px; }
-.search-pin { width: 26px; height: 26px; border: 2px solid #111; border-radius: 50% 50% 50% 4px;
+.maplibregl-ctrl-bottom-right { bottom: var(--run-bottom-inset, 0px); }
+.search-pin { width: 26px; height: 26px; border: 2px solid #111; border-radius: 8px 8px 8px 2px;
   background: #fff; box-shadow: 0 2px 5px #000b; z-index: 3; cursor: pointer; }
 .search-pin::after { content: ""; display: block; width: 8px; height: 8px; margin: auto; border-radius: 50%; background: #151515; }
 .place-photo { width: 38px; height: 38px; box-sizing: border-box; padding: 2px; border: 1px solid #fff;
-  border-radius: 7px; background: #111; box-shadow: 0 2px 6px #000b; cursor: pointer; z-index: 2; }
+  border-radius: 9px; background: #111; box-shadow: 0 2px 6px #000b; cursor: pointer; z-index: 2; }
 .place-photo.dimmed { opacity: 0.2; }
-.place-photo img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 4px; pointer-events: none; }
+.place-photo img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 6px; pointer-events: none; }
 .maplibregl-canvas { filter: grayscale(1); }
+.light-map, .light-map body, .light-map #map { background: #efefef; }
+.light-map .maplibregl-canvas { filter: grayscale(1) invert(1); }
+.run-mode .search-pin, .run-mode .place-photo, .run-mode .player-marker { display: none; }
 .player-marker { z-index: 3; width: 30px; height: 34px; pointer-events: none; filter: drop-shadow(0 2px 3px #000c); }
 .player-marker::before, .player-marker::after { content: ""; position: absolute; background: #101010; inset: 0; clip-path: polygon(50% 3%, 96% 91%, 50% 70%, 4% 91%); }
 .player-marker::after { background: #f5f5f5; inset: 4px 5px 5px; }
@@ -45,7 +49,44 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
       container: "map", style: ${JSON.stringify(styleUrl)}, center: [85.825, 20.263],
       zoom: 12, maxZoom: 20, maxPitch: 0, attributionControl: false
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-left");
+    let run = false;
+    let hasRunRoute = false;
+    let explorationMode = "explore";
+    let explorationCamera;
+    const attribution = new maplibregl.AttributionControl({ compact: true });
+    map.addControl(attribution, "top-left");
+
+    function applyExplorationMode() {
+      for (const layer of ["fog", "fog-grid", "frontier", "frontier-dots", "heat", "places", "place-icons", "landmark-icons"]) {
+        const show = !run && (layer === "landmark-icons" || (layer === "place-icons" ? explorationMode === "places" :
+          layer === "places" ? ["explore", "places"].includes(explorationMode) :
+          layer === "heat" ? explorationMode === "heatmap" : explorationMode === "explore"));
+        const visibility = show ? "visible" : "none";
+        if ((map.getLayoutProperty(layer, "visibility") ?? "visible") !== visibility) {
+          map.setLayoutProperty(layer, "visibility", visibility);
+        }
+      }
+    }
+
+    function setRunMode(active) {
+      if (run === active) return;
+      clearTimeout(hold);
+      map.stop();
+      if (active) explorationCamera = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+      run = active;
+      document.documentElement.classList.toggle("run-mode", active);
+      map.removeControl(attribution);
+      map.addControl(attribution, active ? "bottom-right" : "top-left");
+      applyExplorationMode();
+      if (!active) {
+        if (hasRunRoute) map.getSource("run-route").setData(collection());
+        hasRunRoute = false;
+        map.getContainer().style.removeProperty("--run-bottom-inset");
+        if (explorationCamera) map.jumpTo({ ...explorationCamera, padding: { top: 0, right: 0, bottom: 0, left: 0 } });
+        explorationCamera = undefined;
+        updatePhotoOverlap();
+      }
+    }
     const collection = (features = []) => ({ type: "FeatureCollection", features });
     const feature = (type, coordinates, properties = {}) => ({ type: "Feature", geometry: { type, coordinates }, properties });
     const coords = point => [point.longitude, point.latitude];
@@ -66,6 +107,49 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
       const inner = rings.flatMap(polygon => polygon.slice(1)).map(ring => feature("Polygon", [ring]));
       map.getSource("fog").setData(collection([feature("Polygon", [shell, ...rings.map(polygon => polygon[0])]), ...inner]));
       map.getSource("frontier").setData(collection(rings.flatMap(polygon => polygon.map(ring => feature("LineString", ring)))));
+    }
+    function runRoute(legs, fit, overlay, focus) {
+      const bounds = new maplibregl.LngLatBounds();
+      const centerLongitude = map.getCenter().lng;
+      let longitude;
+      let endpoint;
+      const features = legs.filter(leg => leg.length).map(leg => {
+        const points = leg.map(point => {
+          const anchor = longitude ?? centerLongitude;
+          longitude = point.longitude + 360 * Math.round((anchor - point.longitude) / 360);
+          const coordinate = [longitude, Math.max(-85.05, Math.min(85.05, point.latitude))];
+          bounds.extend(coordinate);
+          endpoint = coordinate;
+          return coordinate;
+        });
+        return points.length === 1 ? feature("Point", points[0]) : feature("LineString", points);
+      });
+      if (endpoint) features.push(feature("Point", endpoint, { endpoint: true }));
+      if (hasRunRoute || features.length) map.getSource("run-route").setData(collection(features));
+      hasRunRoute = features.length > 0;
+      const container = map.getContainer();
+      if (overlay) container.style.setProperty("--run-bottom-inset", overlay.bottom + "px");
+      if (!fit || (!endpoint && !focus)) return;
+
+      const height = container.clientHeight;
+      const desiredPadding = Math.min(48, Math.floor(Math.min(container.clientWidth, height) / 5));
+      const top = overlay?.top ?? 0;
+      const bottom = overlay?.bottom ?? 0;
+      const verticalScale = Math.min(1, Math.max(0, height - 32) / Math.max(1, top + bottom + desiredPadding * 2));
+      const padding = {
+        top: Math.floor((top + desiredPadding) * verticalScale),
+        bottom: Math.floor((bottom + desiredPadding) * verticalScale),
+        left: desiredPadding, right: desiredPadding
+      };
+      if (!endpoint || (bounds.getWest() === bounds.getEast() && bounds.getSouth() === bounds.getNorth())) {
+        const center = endpoint ?? [
+          focus.longitude + 360 * Math.round((centerLongitude - focus.longitude) / 360),
+          Math.max(-85.05, Math.min(85.05, focus.latitude))
+        ];
+        map.easeTo({ center, offset: [0, (padding.top - padding.bottom) / 2], zoom: 17, duration: 350 });
+      } else {
+        map.fitBounds(bounds, { padding, maxZoom: 17, duration: 350, linear: true });
+      }
     }
     function location(point, heading, follow) {
       cancelAnimationFrame(markerFrame);
@@ -116,26 +200,34 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
     }
     const placePhotos = new Map();
     let landmarkPoints = [];
+    let photoFrame, landmarkFrame;
     function updatePhotoOverlap() {
-      if (!placePhotos.size) return;
-      const player = marker?.getLngLat();
-      const screen = player && map.project(player);
-      for (const { marker: photo, element } of placePhotos.values()) {
-        const { lng, lat } = photo.getLngLat();
-        const position = { lng, lat };
-        if (player) position.lng += 360 * Math.round((player.lng - position.lng) / 360);
-        const point = map.project(position);
-        element.classList.toggle("dimmed", !!screen && Math.abs(screen.x - point.x) < 35 &&
-          Math.abs(screen.y - (point.y - 8)) < 36);
-      }
+      if (run || !placePhotos.size || photoFrame !== undefined) return;
+      photoFrame = requestAnimationFrame(() => {
+        photoFrame = undefined;
+        if (run) return;
+        const player = marker?.getLngLat();
+        const screen = player && map.project(player);
+        for (const { marker: photo, element } of placePhotos.values()) {
+          if (element.hidden) continue;
+          if (!player) { element.classList.remove("dimmed"); continue; }
+          const { lng, lat } = photo.getLngLat();
+          const point = map.project({ lng: lng + 360 * Math.round((player.lng - lng) / 360), lat });
+          element.classList.toggle("dimmed", Math.abs(screen.x - point.x) < 35 && Math.abs(screen.y - (point.y - 8)) < 36);
+        }
+      });
     }
     function renderLandmarks() {
-      const visiblePhotos = Array.from(placePhotos.values()).filter(entry => !entry.element.hidden);
-      const covered = point => !point.discovered && visiblePhotos.some(({ point: photo }) =>
-        Math.abs(point.latitude - photo.latitude) < 0.00032 &&
-        Math.abs((point.longitude - photo.longitude + 540) % 360 - 180) < 0.00032);
-      map.getSource("landmarks").setData(collection(landmarkPoints.filter(point => !covered(point)).map(point =>
-        feature("Point", coords(point), { id: point.id, icon: point.discovered ? "landmark-found" : "landmark-mystery" }))));
+      if (landmarkFrame !== undefined) return;
+      landmarkFrame = requestAnimationFrame(() => {
+        landmarkFrame = undefined;
+        const visiblePhotos = Array.from(placePhotos.values()).filter(entry => !entry.element.hidden);
+        const covered = point => !point.discovered && visiblePhotos.some(({ point: photo }) =>
+          Math.abs(point.latitude - photo.latitude) < 0.00032 &&
+          Math.abs((point.longitude - photo.longitude + 540) % 360 - 180) < 0.00032);
+        map.getSource("landmarks").setData(collection(landmarkPoints.filter(point => !covered(point)).map(point =>
+          feature("Point", coords(point), { id: point.id, icon: point.discovered ? "landmark-found" : "landmark-mystery" }))));
+      });
     }
     function showPlacePhoto(photo) {
       const previous = placePhotos.get(photo.id);
@@ -191,11 +283,12 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
               .setLngLat(coords(command.point)).addTo(map);
             break;
           }
-          case "zoom": map.easeTo({ zoom: map.getZoom() + command.amount, duration: 260 }); break;
           case "north": map.easeTo({ bearing: 0, duration: 400 }); break;
           case "center": map.flyTo({ center: coords(command.point), zoom: command.zoom ?? map.getZoom(), essential: false }); break;
           case "location": location(command.point, command.heading, command.follow); break;
           case "fog": fog(command.polygons, command.anchor); break;
+          case "runMode": setRunMode(command.active); break;
+          case "runRoute": if (run) runRoute(command.legs, command.fit, command.overlay, command.focus); break;
           case "heat":
             map.getSource("heat").setData(collection(command.points.map(point =>
               feature("Point", coords(point), { weight: point[command.metric] }))));
@@ -228,12 +321,8 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
             renderLandmarks();
             break;
           case "mode":
-            ["fog", "frontier", "heat", "places", "place-icons"].forEach(layer => {
-              const show = layer === "place-icons" ? command.mode === "places" :
-                layer === "places" ? ["explore", "places"].includes(command.mode) :
-                layer === "heat" ? command.mode === "heatmap" : command.mode === "explore";
-              map.setLayoutProperty(layer, "visibility", show ? "visible" : "none");
-            });
+            explorationMode = command.mode;
+            applyExplorationMode();
             break;
         }
       });
@@ -249,12 +338,52 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
           /minor|service/.test(id) ? "#555555" : "#777777";
         map.setPaintProperty(layer.id, "line-color", color);
       }
+      {
+        map.addSource("run-route", { type: "geojson", data: collection() });
+        const layout = { "line-cap": "round", "line-join": "round" };
+        map.addLayer({ id: "run-route-outline", type: "line", source: "run-route", layout,
+          paint: { "line-color": "#121212", "line-width": 5.5, "line-blur": 1.2, "line-opacity": 0.8 } });
+        map.addLayer({ id: "run-route-line", type: "line", source: "run-route", layout,
+          paint: { "line-color": "#D8D8D8", "line-width": 3.5, "line-blur": 0.4 } });
+        map.addLayer({ id: "run-route-point", type: "circle", source: "run-route",
+          filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "endpoint"]]],
+          paint: { "circle-radius": 4, "circle-color": "#D8D8D8", "circle-stroke-color": "#161616", "circle-stroke-width": 1.5 } });
+        map.addLayer({ id: "run-route-endpoint", type: "circle", source: "run-route", filter: ["has", "endpoint"],
+          paint: { "circle-radius": 5, "circle-color": "#161616", "circle-stroke-color": "#D8D8D8", "circle-stroke-width": 2 } });
+      }
       for (const name of ["fog", "frontier", "heat", "places", "landmarks"]) {
         map.addSource(name, { type: "geojson", data: collection() });
       }
       map.addLayer({ id: "fog", type: "fill", source: "fog", paint: { "fill-color": "#070707", "fill-opacity": 0.84, "fill-antialias": false } });
+      const gridWidth = 32;
+      const gridHeight = 64;
+      const gridPixels = new Uint8Array(gridWidth * gridHeight * 4);
+      // Alternate half-width offsets so the hexagon edges meet across the tile seams.
+      for (let y = 0; y < gridHeight; y++) {
+        const halfWidth = gridWidth / 2;
+        const row = (y + 0.5) % (gridHeight / 2);
+        const slopeHeight = gridHeight / 6;
+        const spread = Math.min(1, Math.max(0, row / slopeHeight - 1)) * halfWidth;
+        const center = y < gridHeight / 2 ? halfWidth : gridWidth;
+        const edges = [(center - spread) % gridWidth, (center + spread) % gridWidth];
+        for (let x = 0; x < gridWidth; x++) {
+          const distance = Math.min(...edges.map(edge => {
+            const delta = Math.abs(x + 0.5 - edge);
+            return Math.min(delta, gridWidth - delta);
+          }));
+          const alpha = Math.round(36 * Math.max(0, 1 - distance));
+          if (alpha) gridPixels.set([100, 100, 100, alpha], (y * gridWidth + x) * 4);
+        }
+      }
+      map.addImage("fog-grid-tile", { width: gridWidth, height: gridHeight, data: gridPixels });
+      map.addLayer({ id: "fog-grid", type: "fill", source: "fog", minzoom: 10,
+        paint: { "fill-pattern": "fog-grid-tile", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 10, 0, 13, 1],
+          "fill-antialias": false } });
       map.addLayer({ id: "frontier", type: "line", source: "frontier", paint: {
         "line-color": "#101010", "line-opacity": 0.75, "line-width": 7, "line-blur": 5
+      } });
+      map.addLayer({ id: "frontier-dots", type: "line", source: "frontier", layout: { "line-cap": "round" }, paint: {
+        "line-color": "#eeeeee", "line-opacity": 0.9, "line-width": 2, "line-dasharray": [0.15, 2.2]
       } });
       map.addLayer({ id: "heat", type: "heatmap", source: "heat", layout: { visibility: "none" }, paint: {
         "heatmap-weight": ["interpolate", ["linear"], ["get", "weight"], 0, 0.1, 10, 0.65, 180, 1],
@@ -277,11 +406,13 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
       send("ready");
       viewport();
     });
-    map.on("move", updatePhotoOverlap);
-    map.on("moveend", () => { if (ready) viewport(); });
     map.on("movestart", event => { if (event.originalEvent) send("gesture"); });
+    map.on("zoom", updatePhotoOverlap);
+    map.on("rotate", updatePhotoOverlap);
+    map.on("moveend", () => { if (ready && !run) viewport(); });
     const canvas = map.getCanvas();
     canvas.addEventListener("pointerdown", event => {
+      if (run) return;
       if (!event.isPrimary) { clearTimeout(hold); return; }
       held = false;
       startedAt = [event.clientX, event.clientY];
@@ -300,7 +431,7 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
     }
     canvas.addEventListener("contextmenu", event => event.preventDefault());
     map.on("click", event => {
-      if (!ready || held) return;
+      if (run || !ready || held) return;
       const [landmark] = map.queryRenderedFeatures(event.point, { layers: ["landmark-icons"] });
       if (landmark) { send("landmark", { id: landmark.properties.id }); return; }
       const [place] = map.queryRenderedFeatures(event.point, { layers: ["place-icons", "places"] });

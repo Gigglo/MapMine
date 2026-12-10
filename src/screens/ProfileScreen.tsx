@@ -1,10 +1,15 @@
+import Toggle from "../components/ui/Toggle";
+import { corners } from "../theme/corners";
 import { useState } from "react";
-import { Alert, Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Modal, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Bell, BookOpen, Download, Settings2, Star } from "lucide-react-native";
+import { Bell, BookOpen, Download, Mail, Settings2, Star } from "lucide-react-native";
 import IconButton from "../components/ui/IconButton";
-import { Button, Card, Chips, Field, Page, Section, Stat, formatArea, formatDistance, styles } from "../components/ui/primitives";
-import { clearHistory, type Mode } from "../database/repository";
+import { ActionIcon, IconAction } from "../components/ui/IconMotion";
+import ProgressFill from "../components/ui/ProgressFill";
+import AnimatedNumber from "../components/ui/AnimatedNumber";
+import { Button, Card, Chips, Field, Page, Section, formatArea, formatDistance, useStyles } from "../components/ui/primitives";
+import { clearHistory, swipeTargets, type Mode } from "../database/repository";
 import { levelFor, milestones } from "../features/achievements/milestones";
 import { interfaceEggs } from "../features/easterEggs/catalog";
 import { EggJournal } from "../features/easterEggs/EggSurfaces";
@@ -15,12 +20,42 @@ import BrandImage from "../features/profile/BrandImage";
 import { chooseBrandLogo, resetBrandLogo, useBrandLogo } from "../features/profile/branding";
 import { removeCachedExport, sharePersonalData } from "../features/profile/personalExport";
 import { enableTracking, refresh, report, statusText, updatePreferences, useSession } from "../store/session";
-import { colors } from "../theme/color";
+import { useColors, themedStyles } from "../theme/useTheme";
 
 const retention = ["7 days", "30 days", "90 days"] as const;
 const modes = ["Explore", "Normal", "Heatmap", "Places"] as const;
+const contactEmail = "yashguptaadfg@gmail.com";
+const areaDecimal = new Intl.NumberFormat().formatToParts(1.1).find(part => part.type === "decimal")?.value ?? ".";
+
+type ProfileMetric = { label: string; value: string | number; detail?: string };
+
+function measurement(text: string, decimal = ".") {
+  const unitStart = text.lastIndexOf(" ");
+  const decimalStart = text.slice(0, unitStart).lastIndexOf(decimal);
+  const detailStart = decimalStart === -1 ? unitStart : decimalStart;
+  return { value: text.slice(0, detailStart), detail: text.slice(detailStart) };
+}
+
+function ProfileStats({ items }: { items: ProfileMetric[] }) {
+  const local = useLocalStyles();
+  return <View style={local.statsCard}>
+    {items.map(({ label, value, detail }, index) =>
+      <View key={label} accessible accessibilityLabel={`${label}, ${value}${detail ?? ""}`}
+        style={[local.statRow, index > 0 && local.statDivider]}>
+        <Text style={local.statLabel}>{label}</Text>
+        <AnimatedNumber value={`${value}${detail ?? ""}`} numberOfLines={1} adjustsFontSizeToFit
+          minimumFontScale={0.8} style={local.statValue}>
+          {value}{detail && <Text style={local.statDetail}>{detail}</Text>}
+        </AnimatedNumber>
+      </View>
+    )}
+  </View>;
+}
 
 export default function ProfileScreen({ settings = false }: { settings?: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const local = useLocalStyles();
   const { source: logo, custom } = useBrandLogo();
   const preferences = useSession(state => state.preferences);
   const summary = useSession(state => state.summary);
@@ -35,8 +70,10 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
   const [journalOpen, setJournalOpen] = useState(false);
   const countLogoClick = useEggClicks(interfaceEggs.logo, 5);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const [savingTheme, setSavingTheme] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const xp = summary?.unlocked.reduce((total, award) => total + award.xp, 0) ?? 0;
+  const level = levelFor(xp);
 
   async function execute(work: () => Promise<void | string>, message: string) {
     setBusy(true);
@@ -49,13 +86,17 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
   function confirm(reset: boolean) {
     Alert.alert(reset ? "Reset exploration?" : "Clear location history?",
       reset ? "This deletes territory, landmark discoveries, statistics, achievements, and recorded location activity. Saved places stay on this device."
-        : "This deletes GPS samples, heatmap records, journeys, and visits. Discovered territory and aggregate exploration totals are kept.", [
+        : "This deletes GPS samples, heatmap records, journeys, saved runs, and visits. Discovered territory and aggregate exploration totals are kept.", [
         { text: "Cancel", style: "cancel" },
         { text: reset ? "Reset" : "Clear", style: "destructive", onPress: () => void execute(async () => {
           await updatePreferences({ tracking: 0 });
           await removeCachedExport();
           await clearHistory(reset);
-          useSession.setState(reset ? { award: null, unlockedLandmarks: {}, recentLandmark: null } : { award: null });
+          useSession.setState(state => ({
+            award: null,
+            historyClearRevision: state.historyClearRevision + 1,
+            ...(reset ? { unlockedLandmarks: {}, recentLandmark: null } : {}),
+          }));
           await refresh();
         }, reset ? "Exploration reset. Tracking is paused." : "Location history cleared. Tracking is paused.") },
       ]);
@@ -69,39 +110,39 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
     {!settings ? <>
       <Card>
         <View style={styles.row}>
-          <Pressable accessibilityLabel="MapMine logo" onPress={countLogoClick} onLongPress={() => setJournalOpen(true)}>
-            <BrandImage source={logo} style={{ width: 56, height: 56, borderRadius: 15 }} />
-          </Pressable>
+          <IconAction accessibilityRole="button" accessibilityLabel="MapMine logo" onPress={countLogoClick} onLongPress={() => setJournalOpen(true)}>
+            <ActionIcon><BrandImage source={logo} style={{ width: 56, height: 56, borderRadius: corners.control }} /></ActionIcon>
+          </IconAction>
           <View style={styles.flex}>
             <Text style={styles.heading}>{preferences.name}</Text>
-            <Text style={styles.secondary}>Level {levelFor(xp)} · {xp.toLocaleString()} XP</Text>
+            <AnimatedNumber value={xp} style={styles.secondary}>Level {level} · {xp.toLocaleString()} XP</AnimatedNumber>
             <View accessibilityLabel={`${250 - xp % 250} XP to next level`} style={local.track}>
-              <View style={[local.fill, { width: `${xp % 250 / 2.5}%` }]} />
+              <ProgressFill key={level} fraction={(xp % 250) / 250} color={colors.text} />
             </View>
           </View>
         </View>
       </Card>
       <Section title="Today">
-        <Card><View style={styles.wrap}>
-          <Stat label="Distance" value={formatDistance(summary?.today.meters ?? 0)} />
-          <Stat label="New territory" value={formatArea(summary?.today.area ?? 0)} />
-          <Stat label="Places visited" value={summary?.visitsToday ?? 0} />
-        </View></Card>
+        <ProfileStats items={[
+          { label: "Distance", ...measurement(formatDistance(summary?.today.meters ?? 0)) },
+          { label: "New territory", ...measurement(formatArea(summary?.today.area ?? 0), areaDecimal) },
+          { label: "Places visited", value: (summary?.visitsToday ?? 0).toLocaleString() },
+        ]} />
       </Section>
       <Section title="Lifetime">
-        <Card><View style={styles.wrap}>
-          <Stat label="Travelled" value={formatDistance(summary?.metrics.meters ?? 0)} />
-          <Stat label="Discovered" value={formatArea(summary?.metrics.squareMeters ?? 0)} />
-          <Stat label="Day streak" value={summary?.metrics.streak ?? 0} />
-          <Stat label="Landmarks" value={(summary?.metrics.landmarks ?? 0).toLocaleString()} />
-          <Stat label="Explored cells" value={(summary?.metrics.cells ?? 0).toLocaleString()} />
-          <Stat label="Achievements" value={`${summary?.unlocked.length ?? 0}/${milestones.length}`} />
-          <Stat label="Saved places" value={savedPlaces} />
-          <Stat label="Places visited" value={summary?.metrics.places ?? 0} />
-        </View></Card>
+        <ProfileStats items={[
+          { label: "Travelled", ...measurement(formatDistance(summary?.metrics.meters ?? 0)) },
+          { label: "Discovered", ...measurement(formatArea(summary?.metrics.squareMeters ?? 0), areaDecimal) },
+          { label: "Day streak", value: (summary?.metrics.streak ?? 0).toLocaleString() },
+          { label: "Landmarks", value: (summary?.metrics.landmarks ?? 0).toLocaleString() },
+          { label: "Explored cells", value: (summary?.metrics.cells ?? 0).toLocaleString() },
+          { label: "Achievements", value: summary?.unlocked.length ?? 0, detail: `/${milestones.length}` },
+          { label: "Saved places", value: savedPlaces.toLocaleString() },
+          { label: "Places visited", value: (summary?.metrics.places ?? 0).toLocaleString() },
+        ]} />
       </Section>
-      <Button label="Settings" onPress={() => router.push("/settings")} icon={<Settings2 color={colors.text} size={18} />} />
-      <Button label="Star MapMine on GitHub" icon={<Star color={colors.text} size={18} />}
+      <Button label="Settings" onPress={() => router.push("/settings")} icon={Settings2} />
+      <Button label="Star MapMine on GitHub" icon={Star}
         onPress={() => void Linking.openURL("https://github.com/Gigglo/MapMine").catch(report)} />
     </> : <>
       <Section title="Profile name">
@@ -131,13 +172,17 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
       <Section title="Appearance and feedback">
         <Card>
           <View style={styles.row}>
-            <BrandImage source={logo} style={{ width: 48, height: 48, borderRadius: 13 }} />
+            <BrandImage source={logo} style={{ width: 48, height: 48, borderRadius: corners.control }} />
             <View style={styles.flex}><Text style={styles.text}>App logo</Text><Text style={styles.secondary}>Shown in your profile and on the map.</Text></View>
           </View>
           <Button label="Choose logo" disabled={busy} onPress={() => void execute(chooseBrandLogo, "")} />
           {custom && <Button label="Restore MapMine logo" disabled={busy}
             onPress={() => void execute(resetBrandLogo, "Logo restored.")} />}
         </Card>
+        <Text style={styles.heading}>Open on swipe up</Text>
+        <Text style={styles.secondary}>Swipe up from the bottom bar on the map to open your default view.</Text>
+        <Chips items={swipeTargets} selected={preferences.swipeTarget} horizontal
+          onChange={swipeTarget => void updatePreferences({ swipeTarget }).catch(report)} />
         <Text style={styles.secondary}>Preferred map layer</Text>
         <Chips items={modes} selected={modes.find(mode => mode.toLowerCase() === preferences.mode) ?? "Explore"}
           onChange={value => void updatePreferences({ mode: value.toLowerCase() as Mode }).catch(report)} />
@@ -145,19 +190,34 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
           onPress={() => void updatePreferences({ haptics: preferences.haptics ? 0 : 1 }).catch(report)} />
       </Section>
       <Section title="Help">
-        <Button label="App walkthrough" icon={<BookOpen size={16} color={colors.text} />} onPress={() => setWalkthroughOpen(true)} />
+        <Button label="App walkthrough" icon={BookOpen} onPress={() => setWalkthroughOpen(true)} />
+        <Button label={contactEmail} icon={Mail}
+          onPress={() => void Linking.openURL(`mailto:${contactEmail}`).catch(() => {
+            Alert.alert("Could not open your email app", contactEmail);
+          })} />
       </Section>
       <Section title="Notifications">
         <Button label="Manage reminders and alerts" onPress={() => setShowNotifications(true)}
-          icon={<Bell color={colors.text} size={16} />} />
+          icon={Bell} />
+        <Card>
+          <View style={styles.row}>
+            <Text style={[styles.text, styles.flex]}>Light theme</Text>
+            <Toggle accessibilityLabel="Light theme" value={preferences.theme === "light"} disabled={savingTheme}
+              onValueChange={value => {
+                setSavingTheme(true);
+                void updatePreferences({ theme: value ? "light" : "dark" }).catch(report)
+                  .finally(() => setSavingTheme(false));
+              }} />
+          </View>
+        </Card>
       </Section>
       <Section title="Privacy and data">
-        <Text style={styles.secondary}>Raw GPS retention. Discovered cells and aggregated statistics remain until you clear or reset them.</Text>
+        <Text style={styles.secondary}>GPS samples and saved run routes follow this limit. Run summaries and personal records stay until you clear location history.</Text>
         <Chips items={retention} selected={retention.find(value => parseInt(value, 10) === preferences.retention) ?? "30 days"}
           onChange={value => void execute(() => updatePreferences({ retention: parseInt(value, 10) }), "Retention updated.")} />
         <Button label="Export personal data" disabled={busy} onPress={() => void execute(async () =>
           await sharePersonalData() ? undefined : "File sharing is unavailable on this device.", "Export file prepared.")}
-          icon={<Download color={colors.text} size={17} />} />
+          icon={Download} />
         <Button label="Clear location history" disabled={busy} kind="danger" onPress={() => confirm(false)} />
         <Button label="Reset exploration progress" disabled={busy} kind="danger" onPress={() => confirm(true)} />
       </Section>
@@ -171,7 +231,14 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
   </Page>;
 }
 
-const local = StyleSheet.create({
+const useLocalStyles = themedStyles(colors => StyleSheet.create({
+  statsCard: { backgroundColor: colors.surface, borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: corners.surface, paddingHorizontal: 14 },
+  statRow: { flexDirection: "row", alignItems: "baseline", gap: 12, paddingVertical: 10 },
+  statDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  statLabel: { flex: 1, fontSize: 14, color: colors.textSecondary },
+  statValue: { maxWidth: "55%", textAlign: "right", fontSize: 16, fontWeight: "600",
+    fontVariant: ["tabular-nums"], color: colors.text },
+  statDetail: { color: colors.textMuted, fontSize: 13, fontWeight: "500" },
   track: { height: 4, backgroundColor: colors.elevated, borderRadius: 3, marginTop: 7, overflow: "hidden" },
-  fill: { height: "100%", backgroundColor: colors.text, borderRadius: 3 },
-});
+}));

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import { cellsToMultiPolygon } from "h3-js";
 import { visibleCells, visibleHeat, visiblePlacePhotos, type PlacePhotoMarker, type Bounds, type Range } from "../../database/repository";
 import { report, useSession } from "../../store/session";
@@ -8,8 +8,15 @@ import { placeGlyphs } from "./placeGlyphs";
 import { landmarksInView } from "../landmarks/catalog";
 import { indiaLandmarksInView } from "../landmarks/indiaCatalog";
 
-export function useMapData(map: React.RefObject<MapHandle | null>, ready: boolean, bounds: Bounds | null,
-  range: Range, metric: "seconds" | "samples", preview: string[] | null) {
+export default memo(function MapData({ map, ready, bounds, range, metric, preview, exploring }: {
+  map: RefObject<MapHandle | null>;
+  ready: boolean;
+  bounds: Bounds | null;
+  range: Range;
+  metric: "seconds" | "samples";
+  preview: string[] | null;
+  exploring: boolean;
+}) {
   const places = useSession(state => state.places);
   const unlocked = useSession(state => state.unlockedLandmarks);
   const preference = useSession(state => state.preferences.mode);
@@ -17,7 +24,8 @@ export function useMapData(map: React.RefObject<MapHandle | null>, ready: boolea
   const revision = useSession(state => mode === "explore" ? state.fogRevision : mode === "heatmap" ? state.sampleRevision : 0);
   const sentPhotos = useRef(new Map<number, PlacePhotoMarker>());
   const lastFog = useRef("");
-  const [lastView, setLastView] = useState<Bounds | null>(null);
+  const [settledBounds, setSettledBounds] = useState<Bounds | null>(null);
+  const lastView = exploring && bounds === settledBounds ? settledBounds : null;
 
   useEffect(() => {
     if (!ready) { lastFog.current = ""; sentPhotos.current.clear(); return; }
@@ -36,13 +44,10 @@ export function useMapData(map: React.RefObject<MapHandle | null>, ready: boolea
   }, [map, ready, places]);
 
   useEffect(() => {
-    if (!bounds) return;
-    const timer = setTimeout(() => setLastView(previous =>
-      previous && previous.zoom === bounds.zoom && previous.north === bounds.north &&
-        previous.south === bounds.south && previous.east === bounds.east && previous.west === bounds.west
-        ? previous : bounds), 150);
+    if (!exploring || !bounds) return;
+    const timer = setTimeout(() => setSettledBounds(bounds), 150);
     return () => clearTimeout(timer);
-  }, [bounds]);
+  }, [bounds, exploring]);
 
   useEffect(() => {
     if (!ready || !lastView) return;
@@ -110,4 +115,5 @@ export function useMapData(map: React.RefObject<MapHandle | null>, ready: boolea
     }
     return () => { active = false; };
   }, [map, ready, lastView, mode, range, metric, preview, revision]);
-}
+  return null;
+});

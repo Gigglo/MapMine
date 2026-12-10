@@ -7,11 +7,16 @@ import { migrate } from "./schema";
 export type Mode = "explore" | "normal" | "heatmap" | "places";
 export type Range = "Today" | "Week" | "Month" | "All time";
 export type Bounds = { south: number; north: number; west: number; east: number; zoom: number };
-export type Preferences = { name: string; tracking: number; haptics: number; retention: number; mode: Mode; notifications: number; walkthroughSeen: number };
+export const swipeTargets = ["Exploration", "Run", "Places", "Activity", "Achievements"] as const;
+export type SwipeTarget = (typeof swipeTargets)[number];
+export type Preferences = { name: string; tracking: number; haptics: number; retention: number; mode: Mode; notifications: number; walkthroughSeen: number; theme: "dark" | "light"; swipeTarget: SwipeTarget };
 export type PlaceInput = Point & { name: string; category: string; icon: string; notes: string; radius: number; dwell: number };
 export type Place = PlaceInput & { id: number; hasPhoto: number };
 export type Day = { day: string; meters: number; seconds: number; cells: number; area: number };
 export type Journey = { id: number; started: number; ended: number; meters: number; seconds: number };
+export type RunStats = { meters: number; topSpeed: number; steps: number | null };
+export type RunSummary = RunStats & { started: number; ended: number };
+export type SavedRun = RunSummary & { legs: Point[][] | null };
 export type Visit = { place: number; entered: number; ended: number; day: string; seconds: number; active: number };
 export type Unlock = { id: string; timestamp: number; xp: number };
 export type LandmarkUnlock = { id: string; timestamp: number };
@@ -89,7 +94,7 @@ async function awardMilestones(db: SQLiteDatabase, summary: Summary, timestamp: 
 }
 
 export const readPreferences = () => query(async db =>
-  (await db.getFirstAsync<Preferences>("SELECT name,tracking,haptics,retention,mode,notifications,walkthrough_seen AS walkthroughSeen FROM user_preferences WHERE id=1"))!);
+  (await db.getFirstAsync<Preferences>("SELECT name,tracking,haptics,retention,mode,notifications,theme,swipe_target AS swipeTarget,walkthrough_seen AS walkthroughSeen FROM user_preferences WHERE id=1"))!);
 export const readPlaces = () => query(db => db.getAllAsync<Place>(`SELECT saved_places.*, EXISTS(
     SELECT 1 FROM place_photos WHERE place=saved_places.id AND slot=0) AS hasPhoto
     FROM saved_places ORDER BY name COLLATE NOCASE`));
@@ -118,35 +123,72 @@ export const readActivityRange = (first: string, last: string) => query(async db
 
 export const readDayActivity = (day: string) => query(async db => {
   const [start, end] = dayBounds(day);
-  const [stats, visits, points, journeys] = await Promise.all([
+  const [stats, visits, journeys] = await Promise.all([
     db.getFirstAsync<Day>("SELECT * FROM daily_statistics WHERE day=?", day),
     db.getFirstAsync<{ count: number }>("SELECT count(DISTINCT place) count FROM place_visits WHERE day=?", day),
-    db.getAllAsync<RoutePoint>(`SELECT timestamp,journey,latitude,longitude FROM location_samples
-      WHERE timestamp>=? AND timestamp<? ORDER BY timestamp`, start, end),
     db.getAllAsync<Journey>(`SELECT * FROM journeys WHERE meters>=10 AND started<? AND ended>=?
       ORDER BY started DESC`, end, start),
   ]);
-  return { stats, visits: visits?.count ?? 0, points, journeys };
+  return { stats, visits: visits?.count ?? 0, journeys };
 });
 
 export const readAchievementRoute = (timestamp: number) => query(db =>
   db.getAllAsync<RoutePoint>(`SELECT timestamp,journey,latitude,longitude FROM location_samples
     WHERE timestamp>=? AND timestamp<=? ORDER BY timestamp`, dayBounds(dayKey(timestamp))[0], timestamp));
 
+const runColumns = "started, ended, meters, top_speed AS topSpeed, steps";
+
+export const saveRun = (run: SavedRun) => query(db =>
+  db.runAsync(`INSERT INTO runs(started, ended, meters, top_speed, steps, route) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(started) DO NOTHING`, run.started, run.ended, run.meters, run.topSpeed, run.steps,
+    run.legs?.length ? JSON.stringify(run.legs) : null));
+
+export const deleteRun = (started: number) => query(db => db.runAsync("DELETE FROM runs WHERE started=?", started));
+
+export const readRunHistory = () => query(async db => {
+  const runs = await db.getAllAsync<RunSummary & { hasRoute: 0 | 1 }>(
+    `SELECT ${runColumns}, route IS NOT NULL AS hasRoute FROM runs ORDER BY started DESC`
+  );
+  const records = await db.getFirstAsync<RunStats>(
+    "SELECT max(meters) AS meters, max(top_speed) AS topSpeed, max(steps) AS steps FROM runs HAVING count(*) > 0"
+  );
+  return { runs, records: records ?? null };
+});
+
+export const readRunStreak = (now = Date.now()) => query(async db => {
+  const runs = await db.getAllAsync<{ ended: number }>("SELECT ended FROM runs WHERE ended<=?", now);
+  const days = [...new Set(runs.map(run => dayKey(run.ended)))];
+  const today = dayKey(now);
+  return { count: streak(days, today), today, days: days.filter(day => day >= precedingDay(today, 6)) };
+});
+
+function decodeRun({ route, ...run }: RunSummary & { route: string | null }): SavedRun {
+  return { ...run, legs: route === null ? null : JSON.parse(route) as Point[][] };
+}
+
+export const readRun = (started: number) => query(async db => {
+  const row = await db.getFirstAsync<RunSummary & { route: string | null }>(
+    `SELECT ${runColumns}, route FROM runs WHERE started=?`, started);
+  return row ? decodeRun(row) : null;
+});
 
 export function setPreferences(value: Partial<Preferences>) {
   return query(async db => {
     await db.runAsync(`UPDATE user_preferences SET name=coalesce(?,name), tracking=coalesce(?,tracking),
       haptics=coalesce(?,haptics), retention=coalesce(?,retention), mode=coalesce(?,mode),
-      notifications=coalesce(?,notifications), walkthrough_seen=coalesce(?,walkthrough_seen) WHERE id=1`,
+      notifications=coalesce(?,notifications), walkthrough_seen=coalesce(?,walkthrough_seen), theme=coalesce(?,theme), swipe_target=coalesce(?,swipe_target) WHERE id=1`,
     value.name ?? null, value.tracking ?? null, value.haptics ?? null, value.retention ?? null, value.mode ?? null,
-    value.notifications ?? null, value.walkthroughSeen ?? null);
+    value.notifications ?? null, value.walkthroughSeen ?? null, value.theme ?? null, value.swipeTarget ?? null);
     if (value.retention !== undefined) await prune(db, value.retention);
   });
 }
 
-function prune(db: SQLiteDatabase, days: number) {
-  return db.runAsync("DELETE FROM location_samples WHERE timestamp < ?", Date.now() - days * 86_400_000);
+async function prune(db: SQLiteDatabase, days: number) {
+  const cutoff = Date.now() - days * 86_400_000;
+  await db.withTransactionAsync(async () => {
+    await db.runAsync("DELETE FROM location_samples WHERE timestamp < ?", cutoff);
+    await db.runAsync("UPDATE runs SET route=NULL WHERE ended < ? AND route IS NOT NULL", cutoff);
+  });
 }
 export const pruneHistory = (days: number) => query(db => prune(db, days));
 
@@ -309,7 +351,7 @@ export function visibleHeat(bounds: Bounds, range: Range) {
 export function clearHistory(reset: boolean) {
   return query(async db => {
     await db.withTransactionAsync(async () => {
-      await db.execAsync("DELETE FROM location_samples; DELETE FROM heat_cells; DELETE FROM journeys; DELETE FROM place_visits;");
+      await db.execAsync("DELETE FROM location_samples; DELETE FROM heat_cells; DELETE FROM journeys; DELETE FROM place_visits; DELETE FROM runs;");
       if (reset) await db.execAsync("DELETE FROM explored_cells; DELETE FROM daily_statistics; DELETE FROM unlocked_achievements; DELETE FROM unlocked_landmarks;");
     });
     await db.execAsync("PRAGMA wal_checkpoint(TRUNCATE);");
@@ -318,10 +360,11 @@ export function clearHistory(reset: boolean) {
 
 export function exportData() {
   return query(async db => ({
-    version: 3, exportedAt: new Date().toISOString(),
+    version: 4, exportedAt: new Date().toISOString(),
     cells: await db.getAllAsync("SELECT * FROM explored_cells"),
     samples: await db.getAllAsync("SELECT * FROM location_samples"),
     journeys: await db.getAllAsync("SELECT * FROM journeys"),
+    runs: (await db.getAllAsync<RunSummary & { route: string | null }>(`SELECT ${runColumns}, route FROM runs`)).map(decodeRun),
     places: await db.getAllAsync("SELECT * FROM saved_places"),
     placePhotos: await db.getAllAsync("SELECT * FROM place_photos ORDER BY place,slot"),
     visits: await db.getAllAsync("SELECT * FROM place_visits"),

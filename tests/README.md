@@ -6,8 +6,9 @@ Run `maestro test tests/e2e/app.yaml` on an Android test device or iOS simulator
 
 ## Device checks with a recorded route
 
-- Enable precise location and walk far enough to record a journey. Check that Daily shows distance, moving time, territory, and the route. Confirm Weekly includes that day and the 30- and 90-day totals include the journey once.
-- Play the route and check that the tiles align with the trace. Pause and resume, seek near the end, and reset. Repeat offline and reconnect to exercise the map retry.
+- Enable precise location and walk far enough to record a journey. Check that Daily shows distance, moving time, and territory. Confirm Weekly includes that day and the 30- and 90-day totals include the journey once.
+- Open Run and start a recording. Verify that the trace and endpoint update as you move. Pan away, tap Fit route, then pause and resume. Verify the route stays in view and excludes the paused section. Repeat offline and reconnect to exercise the map retry.
+- Finish two runs and reopen the app. In Run → History, verify both runs are listed and personal records match the highest distance, speed, and tracked step count. Open a saved run to check its map and metrics.
 - Enable background location, lock the phone during a walk, and check that the journey continues. Pause tracking and verify new locations stop appearing.
 - Visit a saved place or landmark and check that the visit or unlock appears once. Test the achievement story, photo picker, share sheet, and personal data export on both mobile platforms.
 - Check notification permission and reminder delivery. On supported builds, add the home-screen widget and verify that it updates after recording.

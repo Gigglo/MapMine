@@ -31,8 +31,31 @@ name: MapMine core app flows
     direction: DOWN
 - tapOn: "Save place"
 - assertNotVisible: "Save a place"
+- tapOn: "Search places or coordinates"
+- tapOn: "Clear search"
+- tapOn: "Show Smoke Test Landmark on map"
 
-- tapOn: "Expand exploration summary"
+- assertNotVisible: "Exploration log"
+- assertVisible: "Run"
+- tapOn: "Open run streak"
+- assertVisible: "Days in a row"
+- tapOn: "Done"
+- assertVisible: "Run"
+- tapOn: "Open default drawer"
+- assertVisible: "Exploration log"
+- assertNotVisible: "Run"
+- assertNotVisible: "Map layers"
+- assertNotVisible: "Search places or coordinates"
+- tapOn: "Close exploration log"
+- assertVisible: "Map layers"
+- assertVisible: "Search places or coordinates"
+- tapOn: "Run"
+- assertVisible: "Start run"
+- tapOn: "Run logs"
+- assertVisible: "Run history"
+- tapOn: "Done"
+- tapOn: "Back to Explore"
+- assertVisible: "Open default drawer"
 - tapOn: "Places"
 - assertVisible: "Smoke Test Landmark.*"
 - tapOn: "Search places"
@@ -52,6 +75,9 @@ name: MapMine core app flows
 
 - tapOn: "Activity"
 - assertVisible: "Activity stats"
+- assertVisible: "Activity period, Today"
+- tapOn: "Activity period, Today"
+- tapOn: "Weekly"
 - assertVisible: "Activity period, Weekly"
 - tapOn: "Area"
 - tapOn: "Activity period, Weekly"
@@ -66,12 +92,12 @@ name: MapMine core app flows
 - assertVisible: "Activity period, 90 days"
 - assertVisible: "10-day totals"
 - tapOn: "Activity period, 90 days"
-- tapOn: "Daily"
-- assertVisible: "Activity period, Daily"
+- tapOn: "Today"
+- assertVisible: "Activity period, Today"
 - scrollUntilVisible:
-    element: "Day route"
+    element: "Distance recorded"
     direction: DOWN
-- assertVisible: "Your route will appear here after you travel with tracking on."
+- assertNotVisible: "Day route"
 - scrollUntilVisible:
     element: "Previous activity period"
     direction: UP
@@ -83,14 +109,23 @@ name: MapMine core app flows
 - assertVisible: "Level 1"
 - tapOn: "Stray Cat.*"
 - assertVisible: "Discover your first territory"
+- tapOn: "Close"
 - tapOn: "Back"
-- tapOn: "Collapse exploration summary"
+- assertVisible: "Run"
 
 - tapOn: "Open profile"
 - scrollUntilVisible:
     element: "Settings"
     direction: DOWN
 - tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Light theme"
+    direction: DOWN
+- tapOn: "Light theme"
+- tapOn: "Light theme"
+- scrollUntilVisible:
+    element: "Profile name"
+    direction: UP
 - tapOn: "Profile name"
 - eraseText
 - inputText: "Smoke Tester"

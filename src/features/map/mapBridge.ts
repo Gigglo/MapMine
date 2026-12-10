@@ -3,11 +3,12 @@ import { validPoint, type Point } from "../exploration/engine";
 
 export type MapCommand =
   | { type: "searchPin"; point: Point | null }
-  | { type: "zoom"; amount: 1 | -1 }
   | { type: "north" }
   | { type: "center"; point: Point; zoom?: number }
   | { type: "location"; point: Point | null; heading: number | null; follow: boolean }
   | { type: "mode"; mode: Mode }
+  | { type: "runMode"; active: boolean }
+  | { type: "runRoute"; legs: Point[][]; fit: boolean; focus?: Point; overlay?: { top: number; bottom: number } }
   | { type: "fog"; polygons: number[][][][]; anchor: number }
   | { type: "heat"; points: HeatPoint[]; metric: "seconds" | "samples" }
   | { type: "placePhoto"; photo: PlacePhotoMarker }

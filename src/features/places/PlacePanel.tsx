@@ -1,29 +1,35 @@
+import { corners } from "../../theme/corners";
+import { ActionIcon, IconAction } from "../../components/ui/IconMotion";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { Bookmark, Briefcase, Camera, ChevronDown, Coffee, Dumbbell, GraduationCap, House, MapPin, Pencil, Share2, ShoppingBag, SlidersHorizontal, Utensils, X } from "lucide-react-native";
 import { usePostHog } from "posthog-react-native";
 import Panel from "../../components/ui/Panel";
-import { Button, Chips, Field, formatTime, styles, tap } from "../../components/ui/primitives";
+import { Button, Chips, Field, formatTime, useStyles, tap } from "../../components/ui/primitives";
 import { deletePlace, maxPlacePhotos, readPlacePhotos, readVisits, savePlace, type Place, type Visit } from "../../database/repository";
 import MemoryImage from "./MemoryImage";
 import { choosePlacePhoto } from "./placePhoto";
 import { formatCoordinates } from "../map/coordinates";
 import type { Point } from "../exploration/engine";
 import { refresh } from "../../store/session";
-import { colors } from "../../theme/color";
+import { useColors, themedStyles } from "../../theme/useTheme";
 
 export const categories = ["Home", "Work", "School", "Fitness", "Food", "Shopping", "Favourite", "Other"] as const;
 const icons = { Pin: MapPin, House, Briefcase, Coffee, Dumbbell, GraduationCap, ShoppingBag, Utensils };
 const iconNames = Object.keys(icons) as (keyof typeof icons)[];
 export type PlaceSelection = { point: Point; place?: Place };
-export function PlaceIcon({ icon, size = 19, color = colors.text }: { icon: string; size?: number; color?: string }) {
+export function PlaceIcon({ icon, size = 19, color }: { icon: string; size?: number; color?: string }) {
+  const colors = useColors();
   const Icon = Object.hasOwn(icons, icon) ? icons[icon as keyof typeof icons] : MapPin;
-  return <Icon size={size} color={color} />;
+  return <Icon size={size} color={color ?? colors.text} />;
 }
 
 export default function PlacePanel({ selection, onClose, onMap, onSaved }: {
   selection: PlaceSelection; onClose: () => void; onMap?: (place: Place) => void; onSaved?: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const local = useLocalStyles();
   const posthog = usePostHog();
   const { point, place } = selection;
   const [editing, setEditing] = useState(!place);
@@ -74,12 +80,12 @@ export default function PlacePanel({ selection, onClose, onMap, onSaved }: {
         onPress={() => setExpandedPhoto(expandedPhoto === index ? null : index)}>
         <MemoryImage jpeg={photo} style={local.image} resizeMode="cover" fallback={<View style={local.image} />} />
       </Pressable>
-      {index === 0 && <View pointerEvents="none" style={local.cover}><MapPin size={12} color={colors.text} /></View>}
-      {editing && <Pressable accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}
+      {index === 0 && <View pointerEvents="none" style={local.cover}><MapPin size={12} color="#F5F5F5" /></View>}
+      {editing && <IconAction accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}
         disabled={busy} style={local.remove} onPress={() => {
           setPhotos(current => current.filter((_, i) => i !== index));
           setPhotosChanged(true);
-        }}><X size={14} color={colors.text} /></Pressable>}
+        }}><ActionIcon><X size={14} color="#F5F5F5" /></ActionIcon></IconAction>}
     </View>)}
   </View>;
 
@@ -127,30 +133,31 @@ export default function PlacePanel({ selection, onClose, onMap, onSaved }: {
       <Text style={styles.heading}>Marker icon</Text>
       <View style={local.icons}>{iconNames.map(value => {
         const selected = value === icon;
-        return <Pressable key={value} accessibilityRole="button" accessibilityLabel={value + " marker"}
+        return <IconAction key={value} accessibilityRole="button" accessibilityLabel={value + " marker"}
           accessibilityState={{ selected }} disabled={busy}
           style={[local.icon, selected && local.selectedIcon]} onPress={() => { tap(); setIcon(value); }}>
-          <PlaceIcon icon={value} size={17} color={selected ? colors.background : colors.text} />
-        </Pressable>;
+          <ActionIcon><PlaceIcon icon={value} size={17} color={selected ? colors.background : colors.text} /></ActionIcon>
+        </IconAction>;
       })}</View>
       <Text style={styles.heading}>Memory</Text>
       <Field value={notes} onChangeText={setNotes} placeholder="A short description" accessibilityLabel="Memory description"
         maxLength={Math.max(280, place?.notes.length ?? 0)} multiline />
       {photoGallery}
       {photosReady && photos.length < maxPlacePhotos && <Button label={`Add photo (${photos.length}/${maxPlacePhotos})`}
-        icon={<Camera size={15} color={colors.text} />} disabled={busy} onPress={() => void addPhoto()} />}
+        icon={Camera} disabled={busy} onPress={() => void addPhoto()} />}
       {photos.length > 0 && <Text style={styles.secondary}>The first photo appears on the map.</Text>}
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} style={local.advanced}
+      <IconAction accessibilityRole="button" accessibilityState={{ expanded: advanced }} style={local.advanced}
         onPress={() => setAdvanced(value => !value)}>
-        <SlidersHorizontal size={15} color={colors.textSecondary} />
+        <ActionIcon><SlidersHorizontal size={15} color={colors.textSecondary} /></ActionIcon>
         <Text style={[styles.text, styles.flex]}>Visit settings</Text>
-        <ChevronDown size={16} color={colors.textSecondary} style={advanced ? { transform: [{ rotate: "180deg" }] } : undefined} />
-      </Pressable>
+        <ActionIcon><ChevronDown size={16} color={colors.textSecondary}
+          style={advanced ? { transform: [{ rotate: "180deg" }] } : undefined} /></ActionIcon>
+      </IconAction>
       {advanced && <View style={styles.wrap}>
         <View style={styles.stat}><Text style={styles.secondary}>Visit radius (m)</Text><Field value={radius} onChangeText={setRadius} keyboardType="number-pad" accessibilityLabel="Visit radius in meters" maxLength={3} /></View>
         <View style={styles.stat}><Text style={styles.secondary}>Dwell (seconds)</Text><Field value={dwell} onChangeText={setDwell} keyboardType="number-pad" accessibilityLabel="Dwell in seconds" maxLength={3} /></View>
       </View>}
-      <Button label="Save place" kind="primary" icon={<Bookmark size={16} color={colors.background} />}
+      <Button label="Save place" kind="primary" icon={Bookmark}
         onPress={() => void submit()} disabled={busy || !name.trim()} />
     </> : <>
       <View style={styles.row}><PlaceIcon icon={icon} /><Text style={styles.text}>{category}</Text></View>
@@ -160,14 +167,14 @@ export default function PlacePanel({ selection, onClose, onMap, onSaved }: {
       {expandedPhoto !== null && photos[expandedPhoto] && <MemoryImage style={local.largePhoto}
         jpeg={photos[expandedPhoto]} resizeMode="contain"
         accessibilityLabel={`Memory photo ${expandedPhoto + 1}, enlarged`} />}
-      <Button label="Share coordinates" icon={<Share2 size={15} color={colors.text} />} onPress={() => {
+      <Button label="Share coordinates" icon={Share2} onPress={() => {
         setError("");
         posthog.capture("button_pressed", { button_name: "share_coordinates" });
         void Share.share({ message: formatCoordinates(point) })
           .catch(() => setError("Could not share these coordinates."));
       }} />
-      {place && onMap && <Button label="Show on map" icon={<MapPin size={15} color={colors.text} />} onPress={() => onMap(place)} />}
-      <Button label="Edit place" icon={<Pencil size={15} color={colors.text} />} onPress={() => { setExpandedPhoto(null); setEditing(true); }} />
+      {place && onMap && <Button label="Show on map" icon={MapPin} onPress={() => onMap(place)} />}
+      <Button label="Edit place" icon={Pencil} onPress={() => { setExpandedPhoto(null); setEditing(true); }} />
       <Text style={styles.heading}>Recent visits</Text>
       {visits.length ? visits.map(visit => <View key={visit.entered} style={styles.row}>
         <Text style={[styles.text, styles.flex]}>{new Date(visit.entered).toLocaleString()}</Text>
@@ -179,19 +186,19 @@ export default function PlacePanel({ selection, onClose, onMap, onSaved }: {
   </Panel>;
 }
 
-const local = StyleSheet.create({
+const useLocalStyles = themedStyles(colors => StyleSheet.create({
   icons: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  icon: { width: 44, height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 10,
+  icon: { width: 44, height: 44, borderWidth: 1, borderColor: colors.border, borderRadius: corners.control,
     backgroundColor: colors.surface, justifyContent: "center", alignItems: "center" },
   selectedIcon: { backgroundColor: colors.text, borderColor: colors.text },
-  advanced: { ...styles.row, minHeight: 44, paddingHorizontal: 4, borderTopWidth: StyleSheet.hairlineWidth,
+  advanced: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, paddingHorizontal: 4, borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border },
   gallery: { flexDirection: "row", gap: 8 },
   photo: { flex: 1, maxWidth: "50%", gap: 6 },
   cover: { position: "absolute", left: 5, bottom: 5, width: 24, height: 24, backgroundColor: "#111",
-    borderRadius: 5, alignItems: "center", justifyContent: "center" },
-  remove: { position: "absolute", right: 3, top: 3, width: 44, height: 44, backgroundColor: "#171717dd",
-    borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  largePhoto: { width: "100%", height: 260, borderRadius: 12, backgroundColor: colors.elevated },
-  image: { width: "100%", aspectRatio: 1, borderRadius: 12, backgroundColor: colors.elevated },
-});
+    borderRadius: corners.detail, alignItems: "center", justifyContent: "center" },
+  remove: { position: "absolute", right: 3, top: 3, width: 44, height: 44, backgroundColor: "#171717",
+    borderRadius: corners.surface, alignItems: "center", justifyContent: "center" },
+  largePhoto: { width: "100%", height: 260, borderRadius: corners.surface, backgroundColor: colors.elevated },
+  image: { width: "100%", aspectRatio: 1, borderRadius: corners.surface, backgroundColor: colors.elevated },
+}));

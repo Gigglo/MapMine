@@ -7,14 +7,14 @@ export type Permission = "Unknown" | "Granted" | "Denied" | "Blocked";
 type Session = {
   ready: boolean; error: string | null; status: Status; fix: Fix | null; permission: Permission;
   preferences: data.Preferences; summary: data.Summary | null; places: data.Place[];
-  revision: number; sampleRevision: number; historyRevision: number; latestRecordedDay: string | null; fogRevision: number; trackingAttempt: number; target: Point | null; award: data.Unlock | null;
+  revision: number; sampleRevision: number; historyRevision: number; historyClearRevision: number; latestRecordedDay: string | null; fogRevision: number; trackingAttempt: number; target: Point | null; award: data.Unlock | null;
   following: boolean; backgroundTracking: boolean; backgroundAvailable: boolean; backgroundTrackingAttempt: number;
   unlockedLandmarks: Record<string, number>; recentLandmark: data.LandmarkUnlock | null;
 };
 export const useSession = create<Session>(() => ({
   ready: false, error: null, status: "paused", fix: null, permission: "Unknown",
-  preferences: { name: "Explorer", tracking: 0, haptics: 1, retention: 30, mode: "explore", notifications: 0, walkthroughSeen: 0 },
-  summary: null, places: [], revision: 0, sampleRevision: 0, historyRevision: 0, latestRecordedDay: null, fogRevision: 0, trackingAttempt: 0, target: null, award: null, following: false,
+  preferences: { name: "Explorer", tracking: 0, haptics: 1, retention: 30, mode: "explore", notifications: 0, walkthroughSeen: 0, theme: "dark", swipeTarget: "Exploration" },
+  summary: null, places: [], revision: 0, sampleRevision: 0, historyRevision: 0, historyClearRevision: 0, latestRecordedDay: null, fogRevision: 0, trackingAttempt: 0, target: null, award: null, following: false,
   backgroundTracking: false, backgroundAvailable: false, backgroundTrackingAttempt: 0,
   unlockedLandmarks: {}, recentLandmark: null,
 }));
