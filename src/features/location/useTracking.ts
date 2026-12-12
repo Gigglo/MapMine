@@ -4,7 +4,7 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { pruneHistory, readLandmarkUnlocks } from "../../database/repository";
 import { refresh, report, useSession, type Permission } from "../../store/session";
-import { locationTask } from "./locationTask";
+import { locationTask, recordRun } from "./locationTask";
 import { lastLocationReceived, recordLocations, resetRecording } from "./recordLocations";
 
 const options = { accuracy: Location.Accuracy.High, timeInterval: 4000, distanceInterval: 0 };
@@ -19,6 +19,7 @@ function permissionLabel(permission: Location.LocationPermissionResponse): Permi
 export function useTracking() {
   const ready = useSession(state => state.ready);
   const tracking = useSession(state => state.preferences.tracking);
+  const runActive = useSession(state => state.runActive);
   const attempt = useSession(state => state.trackingAttempt);
   const backgroundAttempt = useSession(state => state.backgroundTrackingAttempt);
   const prompted = useRef(0);
@@ -40,13 +41,13 @@ export function useTracking() {
   }, []);
 
   useEffect(() => {
-    if (!ready || (tracking && appState !== "active" && appState !== null)) return;
+    if (!ready || ((tracking || runActive) && appState !== "active" && appState !== null)) return;
     let active = true;
     let watcher: Location.LocationSubscription | undefined;
     let timeout: ReturnType<typeof setInterval> | undefined;
 
     function fail(error: unknown) {
-      if (active && useSession.getState().preferences.tracking) {
+      if (active && (runActive || useSession.getState().preferences.tracking)) {
         useSession.setState({ status: "error", fix: null });
         report(error);
       }
@@ -59,7 +60,7 @@ export function useTracking() {
       const running = supported && await Location.hasStartedLocationUpdatesAsync(locationTask);
       if (!active) return;
       if (!tracking) {
-        if (running) await Location.stopLocationUpdatesAsync(locationTask);
+        if (!runActive && running) await Location.stopLocationUpdatesAsync(locationTask);
         await resetRecording();
       }
 
@@ -70,8 +71,8 @@ export function useTracking() {
       }
       if (!active) return;
       useSession.setState({ permission: permissionLabel(permission), backgroundAvailable: supported });
-      if (!tracking) {
-        useSession.setState({ backgroundTracking: false });
+      if (!tracking && !runActive) {
+        useSession.setState({ backgroundTracking: false, status: "paused" });
         return;
       }
       if (!permission.granted || !await Location.hasServicesEnabledAsync()) {
@@ -92,16 +93,17 @@ export function useTracking() {
         background = (await Location.requestBackgroundPermissionsAsync()).granted;
       }
       if (!active || AppState.currentState === "background") return;
-      if (!running) useSession.setState({ status: "searching" });
+      if (!running || !tracking) useSession.setState({ status: "searching" });
+      const config = runActive ? { ...options, timeInterval: 2000 } : options;
       if (background) {
         try {
-          if (!running) await Location.startLocationUpdatesAsync(locationTask, {
-            ...options,
+          await Location.startLocationUpdatesAsync(locationTask, {
+            ...config,
             pausesUpdatesAutomatically: false,
             showsBackgroundLocationIndicator: true,
             foregroundService: {
               notificationTitle: "MapMine is tracking",
-              notificationBody: "Recording your journey and explored territory.",
+              notificationBody: runActive ? "Recording your run." : "Recording your journey and explored territory.",
               killServiceOnDestroy: false,
             },
           });
@@ -117,12 +119,15 @@ export function useTracking() {
       if (!active) return;
       if (!background) {
         useSession.setState({ backgroundTracking: false, status: "searching" });
-        watcher = await Location.watchPositionAsync(options, position => {
-          if (active) void recordLocations([position]).catch(fail);
+        watcher = await Location.watchPositionAsync(config, position => {
+          if (!active) return;
+          if (runActive && useSession.getState().runActive) void recordRun([position]).catch(fail);
+          if (tracking) void recordLocations([position]).catch(fail);
         }, fail);
         if (!active) { watcher.remove(); return; }
       }
 
+      if (!tracking) return;
       if (Date.now() - lastLocationReceived() <= 20_000 && useSession.getState().fix) {
         useSession.setState({ status: "live" });
       }
@@ -140,5 +145,5 @@ export function useTracking() {
       watcher?.remove();
       if (timeout) clearInterval(timeout);
     };
-  }, [ready, tracking, attempt, backgroundAttempt, appState]);
+  }, [ready, tracking, runActive, attempt, backgroundAttempt, appState]);
 }

@@ -35,12 +35,12 @@ export default function BrandSplash({ ready, onLayout, onEnter, onRetry }: {
   const completedRef = useRef(false);
   const fallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onEnterRef = useRef(onEnter);
-  onEnterRef.current = onEnter;
+  useEffect(() => { onEnterRef.current = onEnter; }, [onEnter]);
 
   const [laidOut, setLaidOut] = useState(false);
   const [introDone, setIntroDone] = useState(Boolean(reducedMotion));
   const [showLoading, setShowLoading] = useState(false);
-  const [exitingVisual, setExitingVisual] = useState(false);
+  const exitingVisual = ready && laidOut && introDone && !reducedMotion && !walkthroughPending;
 
   const curtainOffset = useSharedValue(Math.max(height, 900) / 2 + 48);
   const wordmarkY = useSharedValue(reducedMotion ? 0 : 54);
@@ -95,10 +95,7 @@ export default function BrandSplash({ ready, onLayout, onEnter, onRetry }: {
   }, [laidOut, introDone, reducedMotion]);
 
   useEffect(() => {
-    if (!laidOut || ready || onRetry) {
-      setShowLoading(false);
-      return;
-    }
+    if (!laidOut || ready || onRetry) return;
     const timer = setTimeout(() => setShowLoading(true), LOADING_DELAY_MS);
     return () => clearTimeout(timer);
   }, [laidOut, ready, onRetry]);
@@ -125,7 +122,6 @@ export default function BrandSplash({ ready, onLayout, onEnter, onRetry }: {
       completeEnter();
       return;
     }
-    setExitingVisual(true);
     lockupOpacity.set(withTiming(0, { duration: 150, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }));
     lockupScale.set(withTiming(1.04, { duration: 160, easing: Easing.out(Easing.cubic), reduceMotion: ReduceMotion.System }));
     splitLineScale.set(withTiming(1, { duration: 170, easing: lineEase, reduceMotion: ReduceMotion.System }));

@@ -5,7 +5,7 @@ import type { Screen } from "../../config/assets";
 import { PhoneFrame, PreviewUI } from "./PhonePreview";
 
 export default function InteractivePreview({ screen }: { screen: Screen }) {
-  const [active, setActive] = useState(false);
+  const [active, setActive] = useState(screen === "heatmap");
   const [offset, setOffset] = useState(0);
   const start = useRef<number | null>(null);
   return <PhoneFrame><PreviewUI screen={screen} active={active} onAction={() => setActive(value => !value)}

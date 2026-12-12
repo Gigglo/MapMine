@@ -1,3 +1,4 @@
+import { usePullToRefresh } from "../../components/ui/usePullToRefresh";
 import { corners } from "../../theme/corners";
 import { typography } from "../../theme/typography";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
@@ -24,6 +25,10 @@ function SheetBackground({ style, pointerEvents }: BottomSheetBackgroundProps) {
   return <Surface pointerEvents={pointerEvents} style={[style, local.background]} />;
 }
 
+const journeyDate = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
+
 const swipeDestinations: Record<SwipeTarget, ExploreDestination> = {
   Exploration: "log", Run: "/run", Places: "/places", Activity: "/activity", Achievements: "/achievements",
 };
@@ -35,6 +40,7 @@ export default memo(function ExploreSummary({ position, animatedIndex, onChange,
   const colors = useColors();
   const styles = useStyles();
   const local = useLocalStyles();
+  const pull = usePullToRefresh();
   const posthog = usePostHog();
   const sheet = useRef<BottomSheet>(null);
   const [destination, setDestination] = useState<Exclude<ExploreDestination, "log" | "/run"> | null>(null);
@@ -49,6 +55,7 @@ export default memo(function ExploreSummary({ position, animatedIndex, onChange,
   const spring = useBottomSheetSpringConfigs({ damping: 32, stiffness: 360, mass: 1, overshootClamping: false });
   const today = snapshot?.today;
   const active = status === "live";
+  const canPause = tracking && ["live", "searching", "weak", "checking"].includes(status);
   const open = position >= 0;
   const dockBottom = Math.max(bottom, 10) + 6;
   const dockVisibility = useDerivedValue(() => interpolate(animatedIndex.get(), [-1, -0.68], [1, 0], "clamp"));
@@ -85,7 +92,7 @@ export default memo(function ExploreSummary({ position, animatedIndex, onChange,
       }}>
       {destination === "/places" ? <PlacesScreen onSheetBack={closeDrawer} onShowMap={closeDrawer} /> :
         destination === "/achievements" ? <AchievementsScreen onSheetBack={closeDrawer} /> :
-      <BottomSheetScrollView key={destination ?? "explore"} keyboardShouldPersistTaps="handled" contentContainerStyle={local.content}
+      <BottomSheetScrollView {...pull} key={destination ?? "explore"} keyboardShouldPersistTaps="handled" contentContainerStyle={local.content}
         accessibilityElementsHidden={!open} importantForAccessibility={open ? "auto" : "no-hide-descendants"}>
         {destination ? <View>
           {destination === "/activity" && <ActivityScreen onSheetBack={closeDrawer} />}
@@ -93,33 +100,46 @@ export default memo(function ExploreSummary({ position, animatedIndex, onChange,
           <View style={local.summary}>
             <View style={styles.flex}>
               <Text accessibilityRole="header" style={local.title}>Exploration log</Text>
-              <Text numberOfLines={1} style={styles.secondary}>{formatDistance(today?.meters ?? 0)} travelled · {formatArea(today?.area ?? 0)} new</Text>
+              <View style={local.tracking}>
+                <View style={[local.status, active && local.active]} />
+                <Text accessibilityLiveRegion="polite" style={[styles.secondary, styles.flex]}>{statusText[status]}</Text>
+              </View>
             </View>
             <IconButton inset size={44} label="Close exploration log" onPress={closeDrawer}>
               <X color={colors.textSecondary} size={20} />
             </IconButton>
           </View>
           <View style={local.details}>
-            <View style={[styles.row, local.group]}>
-              <View style={[local.status, active && local.active]} />
-              <Text accessibilityLiveRegion="polite" style={[styles.secondary, styles.flex]}>{statusText[status]}</Text>
-              <Button label={tracking && ["live", "searching", "weak", "checking"].includes(status) ? "Pause" : "Enable / retry"} onPress={onTrack} />
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <Button label={canPause ? "Pause" : tracking ? "Retry" : "Enable"} kind={canPause ? "secondary" : "primary"} onPress={onTrack} />
+              </View>
+              <View style={local.save}>
+                <Button label="Save here" disabled={!fix} onPress={onSave} icon={MapPin} />
+              </View>
             </View>
             {!!tracking && offerBackground && <Button label="Set up background tracking" onPress={() => router.push("/settings")} />}
-            <Text accessibilityRole="header" style={local.sectionTitle}>Today</Text>
-            <View style={[styles.wrap, local.group]}>
-              <Stat label="Distance today" value={formatDistance(today?.meters ?? 0)} />
-              <Stat label="New area today" value={formatArea(today?.area ?? 0)} />
-              <Stat label="Cells unlocked today" value={today?.cells ?? 0} />
-              <Stat label="Places visited today" value={snapshot?.visitsToday ?? 0} />
-              <Stat label="Landmarks unlocked" value={snapshot?.metrics.landmarks ?? 0} />
-              <Stat label="Day streak" value={snapshot?.metrics.streak ?? 0} />
+            <View style={styles.section}>
+              <Text accessibilityRole="header" style={local.sectionTitle}>Today</Text>
+              <View style={local.group}>
+                <View style={styles.statRow}>
+                  <Stat label="Distance" value={formatDistance(today?.meters ?? 0)} />
+                  <Stat label="New territory" value={formatArea(today?.area ?? 0)} />
+                </View>
+                <View style={styles.statRow}>
+                  <Stat label="Cells unlocked" value={today?.cells ?? 0} />
+                  <Stat label="Places visited" value={snapshot?.visitsToday ?? 0} />
+                </View>
+                <View style={[styles.statRow, local.totals]}>
+                  <Stat label="Landmarks" value={snapshot?.metrics.landmarks ?? 0} />
+                  <Stat label="Day streak" value={snapshot?.metrics.streak ?? 0} />
+                </View>
+              </View>
             </View>
-            <Button label="Save my location" disabled={!fix} onPress={onSave} icon={MapPin} />
             <Text accessibilityRole="header" style={local.sectionTitle}>Recent journeys</Text>
             {snapshot?.journeys.length ? snapshot.journeys.slice(0, 3).map(journey => <View key={journey.id} style={styles.row}>
-              <Text style={[styles.text, styles.flex]}>{new Date(journey.started).toLocaleDateString()}</Text>
-              <Text style={styles.secondary}>{formatDistance(journey.meters)}</Text>
+              <Text style={[styles.secondary, styles.flex]}>{journeyDate.format(journey.started)}</Text>
+              <Text style={local.journeyDistance}>{formatDistance(journey.meters)}</Text>
             </View>) : <Text style={styles.secondary}>Your journeys appear here after you start exploring.</Text>}
           </View>
         </>}
@@ -132,14 +152,18 @@ export default memo(function ExploreSummary({ position, animatedIndex, onChange,
 
 const useLocalStyles = themedStyles(colors => StyleSheet.create({
   sheet: { marginHorizontal: 14 },
-  background: { borderRadius: corners.surface },
+  background: { borderRadius: 18 },
   handle: { backgroundColor: colors.textMuted, width: 36, height: 4 },
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 14 },
   details: { gap: 15 },
   summary: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 57 },
   title: { ...typography.title, color: colors.text },
-  sectionTitle: { ...typography.heading, color: colors.text, marginLeft: 3 },
-  group: { padding: 14, borderRadius: corners.surface, backgroundColor: colors.background },
+  sectionTitle: { ...typography.heading, color: colors.text },
+  journeyDistance: { ...typography.label, color: colors.text, fontVariant: ["tabular-nums"] },
+  tracking: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 3 },
+  save: { flex: 1.3 },
+  totals: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
+  group: { padding: 14, gap: 14, borderRadius: corners.surface, backgroundColor: colors.background },
   status: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.textMuted },
-  active: { backgroundColor: colors.text },
+  active: { backgroundColor: colors.success },
 }));

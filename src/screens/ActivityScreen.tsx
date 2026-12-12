@@ -50,12 +50,12 @@ function ActivityTiles({ items }: { items: readonly Metric[] }) {
   const local = useLocalStyles();
   return <View style={local.tiles}>{items.map((item, index) =>
     <View key={item.label} style={[local.tile, items.length % 2 === 1 && index === items.length - 1 && local.wideTile]}>
-      <View style={local.tileIcon}>
-        {"Icon" in item ? <item.Icon size={17} color={colors.text} strokeWidth={1.8} />
-          : <StreakFlame active={item.streakActive} size={17} />}
+      <View style={local.tileLabel}>
+        {"Icon" in item ? <item.Icon size={15} color={colors.textSecondary} strokeWidth={1.75} />
+          : <StreakFlame active={item.streakActive} size={15} />}
+        <Text style={[styles.secondary, styles.flex]}>{item.label}</Text>
       </View>
-      <AnimatedNumber style={local.tileValue} value={item.value} />
-      <Text style={styles.secondary}>{item.label}</Text>
+      <AnimatedNumber numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={local.tileValue} value={item.value} />
     </View>
   )}</View>;
 }
@@ -63,7 +63,7 @@ function ActivityTiles({ items }: { items: readonly Metric[] }) {
 function HeadlineValue({ value }: { value: string }) {
   const local = useLocalStyles();
   const unitStart = value.lastIndexOf(" ");
-  return <AnimatedNumber style={local.total} value={value}>
+  return <AnimatedNumber numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={local.total} value={value}>
     {value.slice(0, unitStart)}<Text style={local.unit}> {value.slice(unitStart + 1)}</Text>
   </AnimatedNumber>;
 }
@@ -155,17 +155,16 @@ export default function ActivityScreen({ onSheetBack }: { onSheetBack?: () => vo
   ] : [];
   const activeDays = range?.days.filter(row => row[field] > 0).length ?? 0;
 
-  return <Page title="Activity" onTitleLongPress={() => void discoverEgg(interfaceEggs.activity)} embedded={Boolean(onSheetBack)} onBack={onSheetBack ?? (() => router.navigate("/"))}>
+  const periodPicker = <IconAction accessibilityRole="button" accessibilityLabel={`Activity period, ${periodLabel}`}
+    accessibilityState={{ expanded: periodOpen }} onPress={() => { tap(); setPeriodOpen(open => !open); }}
+    style={({ pressed }) => [local.periodButton, (pressed || periodOpen) && local.journeySelected]}>
+    <Text style={styles.buttonText}>{periodLabel}</Text>
+    <ActionIcon><Animated.View style={caretMotion}><ChevronDown color={colors.text} size={16} /></Animated.View></ActionIcon>
+  </IconAction>;
+
+  return <Page title="Activity stats" action={periodPicker} onTitleLongPress={() => void discoverEgg(interfaceEggs.activity)}
+    embedded={Boolean(onSheetBack)} onBack={onSheetBack ?? (() => router.navigate("/"))}>
     <View style={local.overview}>
-      <View style={[styles.row, local.rangeHeader]}>
-        <Text accessibilityRole="header" style={[styles.heading, styles.flex]}>Activity stats</Text>
-        <IconAction accessibilityRole="button" accessibilityLabel={`Activity period, ${periodLabel}`}
-          accessibilityState={{ expanded: periodOpen }} onPress={() => { tap(); setPeriodOpen(open => !open); }}
-          style={local.periodButton}>
-          <Text style={styles.buttonText}>{periodLabel}</Text>
-          <ActionIcon><Animated.View style={caretMotion}><ChevronDown color={colors.text} size={16} /></Animated.View></ActionIcon>
-        </IconAction>
-      </View>
       {periodOpen && <Animated.View style={local.periodMenu} entering={reduceMotion ? undefined : enterLift}>{periods.map(option => (
         <Pressable key={option} accessibilityRole="button"
           accessibilityState={{ selected: option === selectedPeriod }}
@@ -262,22 +261,21 @@ export default function ActivityScreen({ onSheetBack }: { onSheetBack?: () => vo
 const useLocalStyles = themedStyles(colors => StyleSheet.create({
   stack: { gap: 12 },
   rangeHeader: { gap: 1 },
-  periodButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12,
-    borderWidth: 1, borderColor: colors.border, borderRadius: corners.surface },
+  periodButton: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: corners.surface },
   periodMenu: { borderWidth: 1, borderColor: colors.border, borderRadius: corners.surface, overflow: "hidden" },
   periodOption: { minHeight: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 12 },
-  icon: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  overview: { gap: 12, paddingBottom: 8 },
+  icon: { width: 48, height: 48, justifyContent: "center", alignItems: "center" },
+  overview: { gap: 12 },
   headline: { gap: 4 },
-  dayHeadline: { gap: 4, paddingVertical: 6 },
+  dayHeadline: { gap: 3, paddingBottom: 6 },
   dayDetails: { gap: 8 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tile: { flexBasis: "48%", flexGrow: 1, maxWidth: "50%", minHeight: 106, padding: 12, gap: 5,
+  tile: { flexBasis: "47%", flexGrow: 1, maxWidth: "50%", padding: 12, gap: 7,
     backgroundColor: colors.surface, borderRadius: corners.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   wideTile: { flexBasis: "100%", maxWidth: "100%" },
-  tileIcon: { width: 30, height: 30, borderRadius: corners.control, backgroundColor: colors.elevated,
-    alignItems: "center", justifyContent: "center", marginBottom: 3 },
-  tileValue: { color: colors.text, fontSize: 19, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  tileLabel: { flexDirection: "row", alignItems: "center", gap: 6 },
+  tileValue: { color: colors.text, fontSize: 20, letterSpacing: -0.35, fontWeight: "600", fontVariant: ["tabular-nums"] },
   journey: { flexDirection: "row", alignItems: "center", padding: 9, gap: 8, borderRadius: corners.surface },
   journeySelected: { backgroundColor: colors.elevated },
   total: { color: colors.text, fontSize: 48, fontWeight: "600", letterSpacing: -1.8, fontVariant: ["tabular-nums"] },

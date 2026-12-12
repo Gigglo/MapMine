@@ -14,7 +14,7 @@ export default memo(function MapView({ ref, onEvent }: {
 }) {
   const webView = useRef<WebView<Record<never, never>>>(null);
   const light = useLightTheme();
-  const themeScript = `document.documentElement.classList.toggle("light-map", ${light}); true;`;
+  const themeScript = `document.documentElement.classList.toggle("light-map", ${light}); window.mapmine?.heatTheme(${light}); true;`;
   useEffect(() => { webView.current?.injectJavaScript(themeScript); }, [themeScript]);
   const [instance, setInstance] = useState(0);
   useImperativeHandle(ref, () => ({

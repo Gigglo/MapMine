@@ -1,3 +1,4 @@
+import { usePullToRefresh } from "../components/ui/usePullToRefresh";
 import { corners } from "../theme/corners";
 import { typography } from "../theme/typography";
 import { ActionIcon, IconAction } from "../components/ui/IconMotion";
@@ -57,11 +58,11 @@ export default function PlacesScreen({ onSheetBack, onShowMap }: { onSheetBack?:
   const { top, bottom } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const columns = width >= 640 ? 3 : 2;
+  const pull = usePullToRefresh(undefined, onSheetBack ? 0 : top);
   const Gallery = onSheetBack ? BottomSheetFlatList : FlatList;
   const back = onSheetBack ?? (() => router.navigate("/"));
   const showMap = onShowMap ?? back;
   const places = useSession(state => state.places);
-  const fix = useSession(state => state.fix);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<(typeof filters)[number]>("All");
   const [selection, setSelection] = useState<PlaceSelection | null>(null);
@@ -70,8 +71,11 @@ export default function PlacesScreen({ onSheetBack, onShowMap }: { onSheetBack?:
 
   const header = <View style={local.galleryHeader}>
     <Page title="Saved places" onTitleLongPress={() => void discoverEgg(interfaceEggs.places)} embedded onBack={back}
-      action={<Button label="Add" onPress={() => fix ? setSelection({ point: fix }) : showMap()}
-        icon={Plus} />} />
+      action={<Button label="Add" icon={Plus} onPress={() => {
+        const fix = useSession.getState().fix;
+        if (fix) setSelection({ point: fix });
+        else showMap();
+      }} />} />
     <View style={local.search}>
       <Search size={17} color={colors.textSecondary} />
       <Field value={query} onChangeText={setQuery} placeholder="Search places" accessibilityLabel="Search places"
@@ -83,7 +87,7 @@ export default function PlacesScreen({ onSheetBack, onShowMap }: { onSheetBack?:
   </View>;
 
   return <>
-    <Gallery key={columns} data={filtered} numColumns={columns} keyExtractor={place => String(place.id)}
+    <Gallery {...pull} key={columns} data={filtered} numColumns={columns} keyExtractor={place => String(place.id)}
       keyboardShouldPersistTaps="handled" style={[styles.flex, !onSheetBack && styles.page]}
       contentContainerStyle={[local.gallery, !onSheetBack && { paddingTop: top + 12, paddingBottom: bottom + 24 }]}
       columnWrapperStyle={local.galleryRow} ListHeaderComponent={header}

@@ -27,6 +27,8 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
 .maplibregl-canvas { filter: grayscale(1); }
 .light-map, .light-map body, .light-map #map { background: #efefef; }
 .light-map .maplibregl-canvas { filter: grayscale(1) invert(1); }
+.heat-mode .maplibregl-canvas { filter: none; }
+.light-map.heat-mode .maplibregl-canvas { filter: invert(1); }
 .run-mode .search-pin, .run-mode .place-photo, .run-mode .player-marker { display: none; }
 .player-marker { z-index: 3; width: 30px; height: 34px; pointer-events: none; filter: drop-shadow(0 2px 3px #000c); }
 .player-marker::before, .player-marker::after { content: ""; position: absolute; background: #101010; inset: 0; clip-path: polygon(50% 3%, 96% 91%, 50% 70%, 4% 91%); }
@@ -57,6 +59,7 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
     map.addControl(attribution, "top-left");
 
     function applyExplorationMode() {
+      document.documentElement.classList.toggle("heat-mode", !run && explorationMode === "heatmap");
       for (const layer of ["fog", "fog-grid", "frontier", "frontier-dots", "heat", "places", "place-icons", "landmark-icons"]) {
         const show = !run && (layer === "landmark-icons" || (layer === "place-icons" ? explorationMode === "places" :
           layer === "places" ? ["explore", "places"].includes(explorationMode) :
@@ -266,7 +269,52 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
         '<circle cx="14" cy="14" r="12" fill="#1c1c1c" stroke="' + border + '" stroke-width="1.4"/>' +
         '<path d="' + path + '" fill="none" stroke="' + ink + '" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>');
     }
-    window.mapmine = { receive(commands) {
+    // The light basemap is inverted by CSS. Pre-invert just the ramp so
+    // the same density always reads yellow, orange, then red.
+    let lightHeat = false;
+    function heatRamp() {
+      const color = (r, g, b, alpha) => "rgba(" +
+        (lightHeat ? [255-r, 255-g, 255-b] : [r, g, b]).join(",") + "," + alpha + ")";
+      return ["interpolate", ["linear"], ["heatmap-density"],
+        0, color(255, 225, 55, 0), 0.045, color(255, 225, 55, 0.24),
+        0.15, color(255, 218, 35, 0.62), 0.32, color(255, 157, 12, 0.78),
+        0.54, color(255, 87, 8, 0.86), 0.78, color(248, 35, 12, 0.91),
+        1, color(213, 8, 24, 0.95)];
+    }
+    function heatTheme(light) {
+      if (lightHeat === light) return;
+      lightHeat = light;
+      if (ready) map.setPaintProperty("heat", "heatmap-color", heatRamp());
+    }
+    function drawHeat(points, metric) {
+      const scale = 512 * 2 ** map.getZoom() / 360;
+      const features = [];
+      const weights = points.map(point => {
+        const value = point[metric];
+        if (!(value > 0)) return 0;
+        return Math.min(1, 0.15 + 0.85 * Math.log1p(value) / Math.log1p(metric === "seconds" ? 600 : 120));
+      });
+      points.forEach((point, i) => {
+        const weight = weights[i];
+        if (!weight) return;
+        features.push(feature("Point", coords(point), { weight }));
+        for (const index of point.neighbors || []) {
+          const other = points[index];
+          if (!weights[index]) continue;
+          const dx = (other.longitude - point.longitude + 540) % 360 - 180;
+          const dy = other.latitude - point.latitude;
+          const pixels = scale * Math.hypot(dx, dy / Math.max(0.08, Math.cos(point.latitude * Math.PI / 180)));
+          const steps = Math.min(128, Math.ceil(pixels / 24));
+          for (let k = 1; k < steps; k++) {
+            const t = k / steps;
+            features.push(feature("Point", [(point.longitude + t * dx + 540) % 360 - 180,
+              point.latitude + dy * t], { weight: weight + (weights[index] - weight) * t }));
+          }
+        }
+      });
+      map.getSource("heat").setData(collection(features));
+    }
+    window.mapmine = { heatTheme, receive(commands) {
       if (!ready) return;
       commands.forEach(command => {
         switch (command.type) {
@@ -290,8 +338,7 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
           case "runMode": setRunMode(command.active); break;
           case "runRoute": if (run) runRoute(command.legs, command.fit, command.overlay, command.focus); break;
           case "heat":
-            map.getSource("heat").setData(collection(command.points.map(point =>
-              feature("Point", coords(point), { weight: point[command.metric] }))));
+            drawHeat(command.points, command.metric);
             break;
           case "places":
             map.getSource("places").setData(collection(command.places.map(place =>
@@ -386,9 +433,10 @@ html, body, #map { margin: 0; background: #101010; width: 100%; height: 100%; ov
         "line-color": "#eeeeee", "line-opacity": 0.9, "line-width": 2, "line-dasharray": [0.15, 2.2]
       } });
       map.addLayer({ id: "heat", type: "heatmap", source: "heat", layout: { visibility: "none" }, paint: {
-        "heatmap-weight": ["interpolate", ["linear"], ["get", "weight"], 0, 0.1, 10, 0.65, 180, 1],
-        "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 4, 8, 17, 34],
-        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0,"rgba(255,255,255,0)",0.3,"#444444",0.65,"#aaaaaa",1,"#f5f5f5"]
+        "heatmap-weight": ["get", "weight"],
+        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 6, 0.35, 11, 0.85, 14, 1.55, 17, 1.35, 20, 1],
+        "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 4, 16, 11, 29, 14, 46, 17, 68, 20, 94],
+        "heatmap-color": heatRamp()
       } });
       map.addLayer({ id: "places", type: "circle", source: "places", paint: {
         "circle-radius": 6, "circle-color": "#f5f5f5", "circle-stroke-color": "#101010", "circle-stroke-width": 3

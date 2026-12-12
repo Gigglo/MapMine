@@ -1,15 +1,18 @@
+import Gallery from "../components/product/Gallery";
+import FeatureBrowser from "../components/product/FeatureBrowser";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, Camera, Database, Footprints, Power, FileDown, Trash2, Play, Fingerprint, Route } from "lucide-react";
+import { ArrowUpRight, ArrowDownToLine, ChevronRight, Camera, Database, Footprints, Power, FileDown, Trash2, Play, Fingerprint, Route } from "lucide-react";
 import { site } from "../config/site";
 import { mediaFor, screenAssets, type Screen } from "../config/assets";
 import { cartography } from "../config/cartography";
 import { androidRelease, downloads } from "../config/downloads";
 import { Footer, MapCredits, Navbar } from "../components/Layout";
 import Reveal from "../components/Reveal";
-import { DownloadChoices, StickyDownload } from "../components/DownloadActions";
+import { DownloadChoices } from "../components/DownloadActions";
 import { AppScreenshot } from "../components/product/PhonePreview";
+import OnlinePreview from "../components/product/OnlinePreview";
 import InteractivePreview from "../components/product/InteractivePreview";
 import VideoShowcase from "../components/product/VideoShowcase";
 import FogDemo from "../components/product/FogDemo";
@@ -20,11 +23,11 @@ export const metadata: Metadata = {
 };
 
 const features: { screen: Screen; category: string; title: string; description: string }[] = [
-  { screen: "fog-of-war", category: "Territory", title: "The unknown is waiting.", description: "Go somewhere new. As you move, the fog lifts and the streets you discover stay on your map." },
-  { screen: "places", category: "Saved places", title: "A map that belongs to you.", description: "Save the places you come back to. MapMine can recognise repeat visits while location tracking is on." },
-  { screen: "heatmap", category: "Activity heatmaps", title: "See where life takes you.", description: "See the streets you travel most often and the places where you spend the most time." },
-  { screen: "activity", category: "Travel history", title: "More than just distance.", description: "See how far you travelled, how much new ground you covered, and which days took you somewhere new." },
-  { screen: "achievements", category: "Levels & streaks", title: "The adventure never ends.", description: "Earn milestones for new territory, landmarks, and streaks. Share an achievement when you want to show it off." },
+  { screen: "fog-of-war", category: "Territory", title: "Lift the fog.", description: "Go somewhere new. As you move, the fog lifts and the streets you discover stay on your map." },
+  { screen: "places", category: "Saved places", title: "Keep your favourite spots.", description: "Save the places you come back to. MapMine can recognise repeat visits while location tracking is on." },
+  { screen: "heatmap", category: "Heatmap", title: "Find your usual routes.", description: "See the streets you travel most often and the places where you spend the most time." },
+  { screen: "activity", category: "Activity", title: "Look back at your week.", description: "See how far you travelled, how much new ground you covered, and which days took you somewhere new." },
+  { screen: "achievements", category: "Milestones", title: "Mark a milestone.", description: "Earn milestones for new territory, landmarks, and streaks. Share an achievement when you want to show it off." },
 ];
 
 const privacy = [
@@ -57,17 +60,17 @@ export default function Home() {
     <Navbar />
     <div aria-hidden="true" className="scroll-progress" />
     <main id="main">
-      <section className="hero" aria-labelledby="hero-heading">
-        <div className="hero-copy shell">
-          <a className="eyebrow hero-eyebrow release-label" href="#whats-new">MapMine {androidRelease.tag} · What’s new</a>
-          <h1 id="hero-heading">The world is yours<br className="hero-break" /> <span>to discover.</span></h1>
-          <p className="hero-description">Explore the real world, lift the fog as you go, and build a map of everywhere you’ve been.</p>
+      <section className="hero shell" aria-labelledby="hero-heading">
+        <div className="hero-copy">
+          <a className="eyebrow hero-eyebrow release-label" href="#whats-new"><span>{androidRelease.tag}</span> What’s new <ChevronRight size={14} aria-hidden="true" /></a>
+          <h1 id="hero-heading">The world<br /> is yours to<br /> <span>discover.</span></h1>
+          <p className="hero-description">Walk or run to lift the fog. Watch your own map take shape, one street at a time.</p>
           <div className="hero-actions" id="hero-actions">
-            <a className="button button-light" href={androidRelease.url}>Download</a>
-            <a className="button button-dark" href="#launch-film"><Play size={14} aria-hidden="true" />Watch the launch film</a>
+            <a className="button button-light" href={androidRelease.url}><ArrowDownToLine size={17} aria-hidden="true" />Get for Android</a>
+            <a className="button button-dark" href="#launch-film"><Play size={14} aria-hidden="true" />Watch film</a>
           </div>
         </div>
-        <figure className="hero-showcase shell">
+        <figure className="hero-showcase">
           <div className="hero-stage">
             <MapBackdrop src={cartography.map} />
             <div className="hero-stage-device">
@@ -77,7 +80,7 @@ export default function Home() {
             </div>
           </div>
           <figcaption className="showcase-caption">
-            <span>{hero.video || hero.screenshot ? "MapMine Explore" : "MapMine Explore · Interface preview with demo data"}</span>
+            <span>Bhubaneswar, India &nbsp; / &nbsp; {hero.video || hero.screenshot ? "Explore" : "Demo map"}</span>
             <MapCredits />
           </figcaption>
         </figure>
@@ -97,7 +100,7 @@ export default function Home() {
       </section>
 
       <section id="launch-film" className="shell launch-film section-space" aria-labelledby="launch-film-heading">
-        <h2 id="launch-film-heading">MapMine launch film</h2>
+        <div className="film-heading"><h2 id="launch-film-heading">MapMine in 50 seconds.</h2><a href="#upcoming">Coming next &darr;</a></div>
         <video controls playsInline preload="none" width={1280} height={720}
           poster="/posters/mapmine-launch.webp" aria-labelledby="launch-film-heading">
           <source src="/videos/mapmine-launch.mp4" type="video/mp4" />
@@ -112,33 +115,31 @@ export default function Home() {
         <Reveal className="demo-card" media delay={0.06}><FogDemo /><div className="demo-credit"><MapCredits /></div></Reveal>
       </section>
 
-      <section className="features section-space shell" id="features" aria-label="Features">
-        {features.map((feature, index) => {
+      <FeatureBrowser items={features}>
+        {features.map(feature => {
           const media = mediaFor(feature.screen);
           const mapBased = feature.screen === "fog-of-war" || feature.screen === "heatmap";
-          return <article className={`feature ${index % 2 ? "feature-reversed" : ""}`} key={feature.screen}>
-            <Reveal className="feature-copy"><p className="eyebrow">{feature.category}</p><h2>{feature.title}</h2><p>{feature.description}</p></Reveal>
-            <Reveal className="feature-card" media delay={0.07}>
-              <figure>
-                <div className={`feature-visual feature-${feature.screen}`}>
-                  {media.video ? <VideoShowcase sources={media.video} title={media.alt}
-                    fallback={<AppScreenshot src={media.screenshot} alt={media.alt} screen={feature.screen} />} /> :
-                    media.screenshot ? <AppScreenshot src={media.screenshot} alt={media.alt} screen={feature.screen} /> :
-                      <InteractivePreview screen={feature.screen} />}
-                </div>
-                <figcaption className="feature-caption">
-                  {media.video ? "App recording" : media.screenshot ? "App screenshot" : "Interactive interface preview"}
-                  {mapBased && <MapCredits />}
-                </figcaption>
-              </figure>
-            </Reveal>
-          </article>;
+          return (
+            <figure key={feature.screen}>
+              <div className={`feature-visual feature-${feature.screen}`}>
+                {media.video ? <VideoShowcase sources={media.video} title={media.alt}
+                  fallback={<AppScreenshot src={media.screenshot} alt={media.alt} screen={feature.screen} />} /> :
+                  media.screenshot ? <AppScreenshot src={media.screenshot} alt={media.alt} screen={feature.screen} /> :
+                    <InteractivePreview screen={feature.screen} />}
+              </div>
+              <figcaption className="feature-caption">
+                {media.video ? "App recording" : media.screenshot ? "App screenshot" : "Interactive interface preview"}
+                {mapBased && <MapCredits />}
+              </figcaption>
+            </figure>
+          );
         })}
-      </section>
+      </FeatureBrowser>
+
+      <OnlinePreview />
 
       <section className="gallery-section section-space shell" aria-labelledby="gallery-heading">
-        <Reveal className="gallery-heading"><h2 id="gallery-heading">A closer look.</h2></Reveal>
-        <div className="gallery" role="region" aria-label="MapMine interface gallery" tabIndex={0}>
+        <Gallery>
           {screenAssets.map(({ id, label, alt }) => {
             const { screenshot } = mediaFor(id);
             return <figure key={id} className="gallery-item">
@@ -146,7 +147,7 @@ export default function Home() {
               <figcaption><strong>{label}</strong><span>{screenshot ? "App screenshot" : "Interface preview"}</span></figcaption>
             </figure>;
           })}
-        </div>
+        </Gallery>
         <div className="gallery-credit"><MapCredits /></div>
       </section>
 
@@ -175,7 +176,6 @@ export default function Home() {
       </section>
     </main>
     <Reveal><Footer /></Reveal>
-    <StickyDownload />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
   </>;
 }

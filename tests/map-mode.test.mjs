@@ -14,7 +14,8 @@ test("the map draws Run tracks in place and restores the last Explore view", () 
   const controls = [];
   const window = { ReactNativeWebView: { postMessage() {} } };
   let mapCount = 0;
-  let gridLayer, gridTile;
+  let gridLayer, gridTile, heatLayer;
+  let zoom = 13;
 
   const maplibregl = {
     Map: class {
@@ -22,7 +23,7 @@ test("the map draws Run tracks in place and restores the last Explore view", () 
       addControl(_control, position) { controls.push(position); }
       removeControl() {}
       getCenter() { return { lng: 85, lat: 20 }; }
-      getZoom() { return 13; }
+      getZoom() { return zoom; }
       getBearing() { return 15; }
       getPitch() { return 0; }
       getBounds() { return { getWest: () => 84, getEast: () => 86, getSouth: () => 19, getNorth: () => 21 }; }
@@ -40,8 +41,10 @@ test("the map draws Run tracks in place and restores the last Explore view", () 
       addImage(name, image) { if (name === "fog-grid-tile") gridTile = image; }
       addLayer(layer) {
         layers.set(layer.id, layer.layout?.visibility ?? "visible");
+        if (layer.id === "heat") heatLayer = layer;
         if (layer.id === "fog-grid") gridLayer = layer;
       }
+      setPaintProperty(id, property, value) { if (id === "heat") heatLayer.paint[property] = value; }
       getLayoutProperty(layer) { return layers.get(layer); }
       setLayoutProperty(layer, _property, visibility) { layers.set(layer, visibility); }
     },
@@ -77,6 +80,7 @@ test("the map draws Run tracks in place and restores the last Explore view", () 
 
   window.mapmine.receive([{ type: "mode", mode: "heatmap" }, { type: "runMode", active: true }]);
   assert.equal(layers.get("heat"), "none");
+  assert.equal(classes.has("heat-mode"), false);
   assert.equal(layers.get("landmark-icons"), "none");
   assert.ok(classes.has("run-mode"));
   window.mapmine.receive([{ type: "runRoute", legs: [], fit: false }]);
@@ -98,6 +102,33 @@ test("the map draws Run tracks in place and restores the last Explore view", () 
 
   window.mapmine.receive([{ type: "runMode", active: false }]);
   assert.equal(layers.get("heat"), "visible");
+  assert.ok(classes.has("heat-mode"));
+  const darkRamp = heatLayer.paint["heatmap-color"];
+  assert.ok(darkRamp.includes("rgba(255,218,35,0.62)"));
+  assert.ok(darkRamp.includes("rgba(255,157,12,0.78)"));
+  assert.ok(darkRamp.includes("rgba(213,8,24,0.95)"));
+  window.mapmine.heatTheme(true);
+  assert.ok(heatLayer.paint["heatmap-color"].includes("rgba(42,247,231,0.95)"));
+  window.mapmine.heatTheme(false);
+  assert.deepEqual(heatLayer.paint["heatmap-color"], darkRamp);
+  zoom = 17;
+  const points = [
+    { longitude: 179.9994, latitude: 0, seconds: 8, samples: 2, neighbors: [1] },
+    { longitude: -179.9994, latitude: 0, seconds: 400, samples: 90 },
+    { longitude: 80, latitude: 1, seconds: 0, samples: 1 },
+  ];
+  window.mapmine.receive([{ type: "heat", metric: "seconds", points }]);
+  const band = sources.get("heat").data.features;
+  assert.ok(band.length > 8);
+  assert.ok(band.every(f => Math.abs(f.geometry.coordinates[0]) > 179.99));
+  assert.ok(band.every((f, i) => !i || f.properties.weight > band[i - 1].properties.weight));
+  window.mapmine.receive([{ type: "heat", metric: "samples", points }]);
+  const sampled = sources.get("heat").data.features;
+  assert.equal(sampled.length, band.length + 1);
+  assert.equal(sampled.at(-1).geometry.coordinates[0], 80);
+  window.mapmine.receive([{ type: "heat", metric: "samples", points: [] }]);
+  assert.equal(sources.get("heat").data.features.length, 0);
+  zoom = 13;
   assert.equal(layers.get("fog"), "none");
   assert.equal(layers.get("fog-grid"), "none");
   assert.equal(layers.get("landmark-icons"), "visible");
@@ -108,6 +139,7 @@ test("the map draws Run tracks in place and restores the last Explore view", () 
   assert.equal(positions[0].zoom, 13);
   assert.equal(mapCount, 1);
   window.mapmine.receive([{ type: "mode", mode: "explore" }]);
+  assert.equal(classes.has("heat-mode"), false);
   assert.equal(layers.get("fog-grid"), "visible");
 
   window.mapmine.receive([

@@ -37,6 +37,18 @@ test("a GPS jump cannot produce an interpolated segment, and a long gap starts a
   assert.equal(jitter.seconds, 4);
 });
 
+test("stationary drift is rejected while accumulated walking and running count", () => {
+  const anchor = fix();
+  const offset = (m, speed, seconds = 8) => fix({ latitude: origin.latitude + m / 111195, speed, timestamp: now + seconds * 1000 });
+  for (const speed of [0, 0.2, 0.49]) assert.equal(segment(anchor, offset(24, speed)).meters, 0);
+  for (const speed of [null, -1]) {
+    assert.equal(segment(anchor, offset(10, speed)).meters, 0);
+    assert.equal(segment(anchor, offset(16, speed, 55)).meters, 0);
+    assert.ok(segment(anchor, offset(16, speed, 12)).meters > 15);
+  }
+  assert.ok(segment(anchor, offset(9, 1.2)).meters > 8);
+});
+
 test("exploration deduplicates cells and produces a contiguous reveal for a short route", () => {
   const target = { latitude: origin.latitude, longitude: origin.longitude + 0.001 };
   const cells = territory(target, origin, distance(origin, target));

@@ -4,6 +4,8 @@
   "scripts": {
     "studio": "remotion studio .production/index.tsx",
     "typecheck": "tsc -p .production/tsconfig.json",
+    "render:next": "remotion render .production/street-entry.tsx NextStreet out/MapMine-Next-Street.mp4 --codec=h264 --x264-preset=veryfast --crf=16 --audio-bitrate=256k --jpeg-quality=94",
+    "render:studio": "remotion render .production/studio.tsx Studio out/MapMine-Studio.mp4 --codec=h264 --x264-preset=veryfast --crf=16 --audio-bitrate=256k --jpeg-quality=94",
     "render:landscape": "remotion render .production/index.tsx MapMineLaunch out/mapmine-launch.mp4 --codec=h264 --x264-preset=veryfast",
     "render:vertical": "remotion render .production/index.tsx MapMineVertical out/mapmine-vertical.mp4 --codec=h264 --x264-preset=veryfast"
   },

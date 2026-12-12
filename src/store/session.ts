@@ -5,6 +5,7 @@ import type { Fix, Point } from "../features/exploration/engine";
 type Status = "paused" | "checking" | "denied" | "blocked" | "off" | "searching" | "weak" | "live" | "error";
 export type Permission = "Unknown" | "Granted" | "Denied" | "Blocked";
 type Session = {
+  runSteps: number | null; runActive: boolean; runUpdate: data.RunDraft | null;
   ready: boolean; error: string | null; status: Status; fix: Fix | null; permission: Permission;
   preferences: data.Preferences; summary: data.Summary | null; places: data.Place[];
   revision: number; sampleRevision: number; historyRevision: number; historyClearRevision: number; latestRecordedDay: string | null; fogRevision: number; trackingAttempt: number; target: Point | null; award: data.Unlock | null;
@@ -12,8 +13,9 @@ type Session = {
   unlockedLandmarks: Record<string, number>; recentLandmark: data.LandmarkUnlock | null;
 };
 export const useSession = create<Session>(() => ({
+  runSteps: null, runActive: false, runUpdate: null,
   ready: false, error: null, status: "paused", fix: null, permission: "Unknown",
-  preferences: { name: "Explorer", tracking: 0, haptics: 1, retention: 30, mode: "explore", notifications: 0, walkthroughSeen: 0, theme: "dark", swipeTarget: "Exploration" },
+  preferences: { fontSize: "Auto", name: "Explorer", tracking: 0, haptics: 1, retention: 30, mode: "explore", notifications: 0, walkthroughSeen: 0, theme: "dark", swipeTarget: "Exploration" },
   summary: null, places: [], revision: 0, sampleRevision: 0, historyRevision: 0, historyClearRevision: 0, latestRecordedDay: null, fogRevision: 0, trackingAttempt: 0, target: null, award: null, following: false,
   backgroundTracking: false, backgroundAvailable: false, backgroundTrackingAttempt: 0,
   unlockedLandmarks: {}, recentLandmark: null,
@@ -43,9 +45,11 @@ export async function updatePreferences(preferences: Partial<data.Preferences>) 
 }
 
 export async function refresh(savedPlaces = false) {
-  const summary = await data.summary();
-  const places = savedPlaces ? await data.readPlaces() : useSession.getState().places;
-  useSession.setState(state => ({ summary, places, revision: state.revision + 1, sampleRevision: state.sampleRevision + 1, historyRevision: state.historyRevision + 1, fogRevision: state.fogRevision + 1 }));
+  const [summary, places, unlockedLandmarks] = await Promise.all([
+    data.summary(), savedPlaces ? data.readPlaces() : undefined, savedPlaces ? data.readLandmarkUnlocks() : undefined,
+  ]);
+  useSession.setState(state => ({ summary, places: places ?? state.places,
+    unlockedLandmarks: unlockedLandmarks ?? state.unlockedLandmarks, revision: state.revision + 1, sampleRevision: state.sampleRevision + 1, historyRevision: state.historyRevision + 1, fogRevision: state.fogRevision + 1 }));
 }
 
 export async function enableTracking() {

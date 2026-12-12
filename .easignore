@@ -5,6 +5,7 @@ node_modules/
 
 # Expo
 .expo/
+.expo-shared/
 dist/
 web-build/
 expo-env.d.ts
@@ -25,9 +26,13 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+pnpm-debug.log*
+*.log
 
-# macOS
+# OS & editor junk
 .DS_Store
+Thumbs.db
+desktop.ini
 *.pem
 
 # local env files
@@ -42,7 +47,20 @@ yarn-error.*
 
 .env
 .env.*
-!.env.example
+
+# Local builds and signing credentials
+*.apk
+*.aab
+*.ipa
+*.tgz
+/credentials.json
+/credentials/
+/build-artifacts/
+/.gradle/
+
+# Non-runtime assets (test-only / docs)
+/assets/random_images/
+/assets/run-icon.LICENSE.md
 
 # Separate projects and local tooling
 /.git/
@@ -52,3 +70,13 @@ yarn-error.*
 /scripts/
 /.vscode/
 /.claude/
+/.codex/
+/.cursor/
+/.gemini/
+/.idea/
+/coverage/
+/.maestro/
+/AGENTS.md
+/DATA-SOURCES.md
+/DEVELOPMENT.md
+/README.md

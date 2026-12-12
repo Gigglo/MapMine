@@ -1,5 +1,5 @@
 import { corners } from "../../theme/corners";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { usePathname } from "expo-router";
 import { Compass, Layers3, LocateFixed } from "lucide-react-native";
@@ -22,12 +22,12 @@ export default function MapControls({ onReset, onLayers, onLocate, onFollow, fol
   const colors = useColors();
   return <View style={styles.stack} pointerEvents="box-none">
     <Surface style={styles.controls}>
-      <IconButton inset label={following ? "Following location" : "Recenter on your location"} onPress={onLocate}
+      <IconButton inset size={48} label={following ? "Following location" : "Recenter on your location"} onPress={onLocate}
         onLongPress={onFollow}>
         <LocateFixed color={following ? colors.success : colors.text} size={20} />
       </IconButton>
-      <IconButton inset label="Map layers" onPress={onLayers}><Layers3 color={colors.text} size={19} /></IconButton>
-      <IconButton inset label="Reset compass" onPress={onReset}><Compass color={colors.text} size={20} /></IconButton>
+      <IconButton inset size={48} label="Map layers" onPress={onLayers}><Layers3 color={colors.text} size={19} /></IconButton>
+      <IconButton inset size={48} label="Reset compass" onPress={onReset}><Compass color={colors.text} size={20} /></IconButton>
     </Surface>
     <RunControls onRun={onRun} />
   </View>;
@@ -41,39 +41,39 @@ function RunControls({ onRun }: { onRun: () => void }) {
   const [streakOpen, setStreakOpen] = useState(false);
   const count = streak?.count;
 
+  const request = useRef(0);
+  const refresh = useCallback(() => {
+    const id = ++request.current;
+    return readRunStreak().then(value => {
+      if (id === request.current) setStreak(value);
+    }).catch(() => {
+      if (id === request.current) setStreak(null);
+    });
+  }, []);
+
   useEffect(() => {
     if (!onExploreRoute) return;
-    let active = true;
-    let request = 0;
-    function refresh() {
-      const id = ++request;
-      void readRunStreak().then(value => {
-        if (active && id === request) setStreak(value);
-      }).catch(() => {
-        if (active && id === request) setStreak(null);
-      });
-    }
-    refresh();
+    void refresh();
     const subscription = AppState.addEventListener("change", state => {
-      if (state === "active") refresh();
+      if (state === "active") void refresh();
     });
-    return () => { active = false; subscription.remove(); };
-  }, [onExploreRoute, historyClearRevision]);
+    return () => subscription.remove();
+  }, [onExploreRoute, historyClearRevision, refresh]);
 
   return <>
-    <IconButton label="Run" onPress={onRun}><RunIcon play={onExploreRoute} /></IconButton>
+    <IconButton size={48} label="Run" onPress={onRun}><RunIcon play={onExploreRoute} /></IconButton>
     <Pressable accessibilityRole="button" accessibilityLabel="Open run streak"
       accessibilityValue={count === undefined ? undefined : { text: `${count} ${count === 1 ? "day" : "days"} streak` }}
       onPress={() => { tap(); setStreakOpen(true); }}
       style={({ pressed }) => [styles.streak, buttons.compact, buttons.floating, pressed && buttons.pressed]}>
       <StreakFlame active={(count ?? 0) > 0} />
     </Pressable>
-    {streakOpen && <RunStreakPanel streak={streak} onClose={() => setStreakOpen(false)} />}
+    {streakOpen && <RunStreakPanel onRefresh={refresh} streak={streak} onClose={() => setStreakOpen(false)} />}
   </>;
 }
 
 const styles = StyleSheet.create({
   stack: { alignItems: "center", gap: 8 },
-  streak: { width: 46, minHeight: 46, alignItems: "center", justifyContent: "center", borderRadius: corners.control },
-  controls: { gap: 2, alignItems: "center", paddingVertical: 2, borderRadius: corners.surface },
+  streak: { width: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: corners.control },
+  controls: { alignItems: "center", borderRadius: corners.surface },
 });

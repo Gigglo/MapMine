@@ -12,7 +12,7 @@ import { useSession } from "../../store/session";
 import { ActionIcon, IconAction } from "./IconMotion";
 import { useActionButton, useButtonSurfaces, type ButtonKind } from "./ButtonSurface";
 import { enterLift } from "./motion";
-import AnimatedNumber from "./AnimatedNumber";
+import { usePullToRefresh } from "./usePullToRefresh";
 
 export function tap() {
   if (useSession.getState().preferences.haptics) void Haptics.selectionAsync().catch(() => undefined);
@@ -25,7 +25,8 @@ export function Page({ title, subtitle, action, onBack, onTitleLongPress, childr
   const colors = useColors();
   const styles = useStyles();
   const reduceMotion = useReducedMotion();
-  const { top } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
+  const { refreshControl } = usePullToRefresh(undefined, top);
   const content = <>
       <Animated.View style={styles.pageHeader} entering={reduceMotion ? undefined : enterLift}>
         {onBack && <IconAction accessibilityRole="button" accessibilityLabel="Back" onPress={() => { tap(); onBack(); }}
@@ -33,7 +34,7 @@ export function Page({ title, subtitle, action, onBack, onTitleLongPress, childr
           <ActionIcon><ArrowLeft size={21} color={colors.text} /></ActionIcon>
         </IconAction>}
         <View style={styles.flex}>
-          <Text accessibilityRole="header" onLongPress={onTitleLongPress} style={styles.title}>{title}</Text>
+          <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} onLongPress={onTitleLongPress} style={styles.title}>{title}</Text>
           {subtitle ? <Text style={styles.secondary}>{subtitle}</Text> : null}
         </View>
         {action}
@@ -41,7 +42,7 @@ export function Page({ title, subtitle, action, onBack, onTitleLongPress, childr
       {children}
   </>;
   return embedded ? <View style={styles.embedded}>{content}</View> :
-    <ScrollView style={styles.page} contentContainerStyle={[styles.pageContent, { paddingTop: top + 8 }]}
+    <ScrollView refreshControl={refreshControl} style={styles.page} contentContainerStyle={[styles.pageContent, { paddingTop: top + 8, paddingBottom: bottom + 24 }]}
       keyboardShouldPersistTaps="handled">{content}</ScrollView>;
 }
 
@@ -65,7 +66,7 @@ export function Button({ label, onPress, kind = "secondary", disabled = false, i
     <Control accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
       onPress={() => { tap(); onPress(); }} style={({ pressed }) => [styles.button, button.style(pressed)]}>
       {Icon && <ActionIcon><Icon size={17} color={button.foreground} /></ActionIcon>}
-      <Text style={[styles.buttonText, { color: button.foreground }]}>{label}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.buttonText, { color: button.foreground }]}>{label}</Text>
     </Control>
   );
 }
@@ -81,7 +82,7 @@ export function Chips<T extends string>({ items, selected, onChange, horizontal 
       onPress={() => { tap(); onChange(item); }}
       style={({ pressed }) => [styles.chip, item === selected ? buttons.primary : buttons.compact,
         pressed && (item === selected ? buttons.primaryPressed : buttons.pressed), pressed && !reduceMotion && buttons.depressed]}>
-      <Text style={[styles.buttonText, item === selected && styles.selectedLabel]}>{item}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.buttonText, item === selected && styles.selectedLabel]}>{item}</Text>
     </Pressable>
   ));
   return horizontal
@@ -99,9 +100,12 @@ export function Field(props: TextInputProps) {
 
 export function Stat({ value, label }: { value: string | number; label: string }) {
   const styles = useStyles();
-  return <View style={styles.stat}>
-    <AnimatedNumber style={styles.statValue} value={value} />
-    <Text style={styles.secondary}>{label}</Text>
+  const split = typeof value === "string" ? value.lastIndexOf(" ") : -1;
+  return <View accessible accessibilityLabel={label + ", " + value} style={styles.stat}>
+    <Text style={styles.statLabel}>{label}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={styles.statValue}>
+      {typeof value === "string" && split > 0 ? <>{value.slice(0, split)}<Text style={styles.statUnit}>{value.slice(split)}</Text></> : value}
+    </Text>
   </View>;
 }
 
@@ -113,7 +117,7 @@ export const formatTime = (seconds: number) => seconds < 3600 ? `${Math.round(se
 
 export const useStyles = themedStyles(colors => StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
-  pageContent: { paddingHorizontal: 18, paddingBottom: 30, gap: 16 },
+  pageContent: { paddingHorizontal: 18, gap: 20 },
   embedded: { gap: 15, paddingTop: 4 },
   pageHeader: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52 },
   back: { width: 44, height: 44, borderRadius: corners.control, alignItems: "center", justifyContent: "center" },
@@ -135,7 +139,10 @@ export const useStyles = themedStyles(colors => StyleSheet.create({
   chip: { paddingHorizontal: 12, minHeight: 44, justifyContent: "center", borderRadius: corners.surface },
   field: { backgroundColor: colors.elevated, borderRadius: corners.control, paddingHorizontal: 14, paddingVertical: 11,
     minHeight: 46, ...typography.body, color: colors.text },
-  stat: { flexGrow: 1, flexBasis: 86, gap: 3 },
+  stat: { flexGrow: 1, flexBasis: 86, gap: 2 },
+  statRow: { flexDirection: "row", gap: 16 },
+  statLabel: { ...typography.secondary, color: colors.textSecondary },
+  statUnit: { ...typography.secondary, color: colors.textSecondary, fontWeight: "500", letterSpacing: 0 },
   statValue: { ...typography.value, color: colors.text },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 14 },

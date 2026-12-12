@@ -23,6 +23,12 @@ test("recording is transactional and idempotent, and privacy actions erase the i
   };
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      if (specifier === "../landmarks/indiaCatalog") {
+        return { url: "data:text/javascript,export const indiaLandmarksNear = async () => []", shortCircuit: true };
+      }
+      if (specifier === "../engagement/notifications") {
+        return { url: "data:text/javascript,export const notificationOptions = {}, notifyExploration = null, considerNearbySuggestion = null", shortCircuit: true };
+      }
       if (specifier === "expo-sqlite") {
         return { url: "data:text/javascript,export const openDatabaseAsync = async () => globalThis.mapMineTestDatabase", shortCircuit: true };
       }
@@ -52,6 +58,9 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(parseCoordinates("91, 85"), undefined);
     assert.equal(parseCoordinates("20, -181"), undefined);
     assert.equal(parseCoordinates("Cafe 20, 85"), undefined);
+    assert.equal((await repo.readPreferences()).fontSize, "Auto");
+    await repo.setPreferences({ fontSize: "Small" });
+    assert.equal((await repo.readPreferences()).fontSize, "Small");
     assert.equal((await repo.readPreferences()).walkthroughSeen, 0);
     assert.equal((await repo.readPreferences()).theme, "dark");
     assert.equal((await repo.readPreferences()).swipeTarget, "Exploration");
@@ -88,6 +97,28 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(await repo.readNearbyReminderTime(), 0);
     await repo.markNearbyReminder(time);
     assert.equal(await repo.readNearbyReminderTime(), time);
+    const start = Date.now() - 180000;
+    const draft = { started: start, meters: 0, topSpeed: 0, legs: [], steps: null };
+    const gps = (seconds, meters, speed = 2) => ({ ...fix, accuracy: 4, timestamp: start + seconds * 1000,
+      latitude: point.latitude + meters / 111194.92664, speed });
+    await repo.beginLeg(draft, start);
+    const batch = await repo.appendRunFixes([gps(18, 32), gps(0, 0), gps(2, 0, 0), gps(6, 8), gps(10, 16), gps(14, 24), gps(18, 32), gps(-2, -5)]);
+    assert.equal(batch.legs[0].length, 2);
+    assert.ok(Math.abs(batch.meters - 32) < 0.1);
+    assert.equal((await repo.readDraft()).meters, batch.meters);
+    await repo.pauseLeg(8);
+    assert.equal(await repo.appendRunFixes([gps(10, 20)]), null);
+    const paused = await repo.readDraft();
+    assert.equal(paused.steps, 8);
+    await repo.beginLeg(paused, start + 20000);
+    const resumed = await repo.appendRunFixes([gps(15, 30), gps(20, 40), gps(24, 48), gps(28, 56), gps(32, 64), gps(36, 72), gps(120, 500)]);
+    assert.deepEqual(resumed.legs.map(leg => leg.length), [2, 2, 1]);
+    assert.ok(Math.abs(resumed.meters - 64) < 0.1);
+    assert.equal(resumed.seconds, 32);
+    await repo.saveRun({ ...resumed, ended: Date.now() });
+    assert.equal(await repo.readDraft(), null);
+    assert.equal((await repo.readRun(start)).seconds, 32);
+    await repo.deleteRun(start);
     const cells = territory(point);
     const input = { fix, cells: [...cells, ...cells], meters: 12, seconds: 4, journey: null, visits: [], departures: [], landmarkIds: [] };
     assert.equal((await repo.recordFix(input)).recorded, false);
@@ -139,9 +170,11 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal((await repo.visibleHeat(bounds, "Today"))[0].samples, 2);
     assert.equal((await repo.visibleHeat(bounds, "Today"))[0].seconds, 8);
     await repo.setPreferences({ tracking: 1 });
-    const stationary = await repo.recordFix({ ...input, journey: first.journey, cells, meters: 0, seconds: 0,
+    const before = native.prepare("SELECT count(*) count FROM location_samples").get().count;
+    const stationary = await repo.recordFix({ ...input, stationary: true, journey: first.journey, cells: [], meters: 0, seconds: 0,
       heatSeconds: 4, summaryDay: dayKey(), fix: { ...fix, timestamp: time + 12_000 } });
     assert.equal(stationary.recorded, true);
+    assert.equal(native.prepare("SELECT count(*) count FROM location_samples").get().count, before);
     assert.equal(stationary.summary, null);
     assert.equal((await repo.visibleHeat(bounds, "Today"))[0].samples, 3);
     assert.equal((await repo.summary()).metrics.meters, 12);
@@ -159,7 +192,7 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(range.visits, 2);
     assert.equal((await repo.readActivityRange("2000-01-01", "2000-01-30")).visits, 0);
     await repo.deletePlace(otherPlace);
-    const latestRun = { started: Date.now() - 1000, ended: Date.now(), meters: 1500, topSpeed: 4, steps: null,
+    const latestRun = { seconds: null, started: Date.now() - 1000, ended: Date.now(), meters: 1500, topSpeed: 4, steps: null,
       legs: [[{ latitude: 20, longitude: 85 }], [{ latitude: 20.01, longitude: 85.01 }]] };
     const olderRun = { ...latestRun, started: latestRun.started - 86_400_000 * 8,
       ended: latestRun.ended - 86_400_000 * 8, meters: 1000, topSpeed: 5, steps: 1100 };
@@ -215,6 +248,64 @@ test("recording is transactional and idempotent, and privacy actions erase the i
     assert.equal(reset.daily.length, 0);
     assert.equal(reset.landmarks.length, 0);
     assert.equal(reset.places.length, 1);
+
+    // Replay the same raw GPS through both production recording paths,
+    // with SQLite persistence, overlapping batches, and mocked positions.
+    const { recordLocations } = await import("../src/features/location/recordLocations.ts");
+    await repo.setPreferences({ tracking: 1, notifications: 0 });
+    const base = Date.now() - 4000000;
+    await repo.beginLeg({ ...draft, started: base, seconds: 0 }, base);
+    const at = (index, meters, speed) => ({
+      ...gps(0, meters, speed), timestamp: base + index * 4000,
+    });
+    const deliver = async fixes => {
+      const positions = fixes.map(f => ({ timestamp: f.timestamp, coords: f }));
+      await recordLocations([...positions.reverse(), { ...positions[0], mocked: true,
+        coords: gps(0, 700), timestamp: positions[0].timestamp + 3900 }], true);
+      await repo.appendRunFixes([...fixes].reverse(), 0);
+    };
+    const stationaryFixes = Array.from({ length: 901 }, (_, i) => at(i, Math.sin(i / 3) * 9, 0.9));
+    for (let i = 0; i < 900; i += 30) await deliver(stationaryFixes.slice(i, i + 31));
+    const resting = await repo.exportData();
+    assert.equal(resting.samples.length, 1);
+    assert.equal(resting.journeys.length, 1);
+    assert.equal(resting.journeys[0].meters, 0);
+    assert.equal(resting.journeys[0].seconds, 0);
+    assert.equal(resting.cells.length, cells.length);
+    assert.equal((await repo.readDraft()).legs[0].length, 1);
+    assert.equal((await repo.readDraft()).meters, 0);
+    await deliver([at(901, 0, 0), ...Array.from({ length: 30 }, (_, i) => at(902 + i, (i + 1) * 8, 2))]);
+    const walked = await repo.exportData();
+    const tracked = await repo.readDraft();
+    assert.ok(Math.abs(tracked.meters - 240) < 0.1);
+    assert.equal(tracked.seconds, 120);
+    assert.equal(tracked.steps, 0);
+    assert.equal(tracked.topSpeed, 2);
+    const { refresh, useSession } = await import("../src/store/session.ts");
+    useSession.setState({ runActive: true, runSteps: 24 });
+    const priorSession = useSession.getState();
+    await refresh(true);
+    const updated = useSession.getState();
+    assert.equal(updated.runActive, true);
+    assert.equal(updated.runSteps, 24);
+    assert.deepEqual(await repo.readDraft(), tracked);
+    assert.equal(updated.summary.metrics.meters, tracked.meters);
+    assert.equal(updated.places.length, 1);
+    for (const key of ["sampleRevision", "fogRevision", "historyRevision"]) {
+      assert.equal(updated[key], priorSession[key] + 1);
+    }
+    assert.equal(walked.journeys[0].meters, tracked.meters);
+    assert.equal(walked.journeys[0].seconds, 120);
+    const heat = await repo.visibleHeat(bounds, "All time");
+    assert.ok(heat.length >= 2);
+    assert.ok(heat.some(row => row.neighbors?.length));
+    assert.ok(heat.every((row, i) => !row.neighbors ||
+      row.neighbors.every(j => j > i && j < heat.length)));
+    const overview = await repo.visibleHeat({ ...bounds, zoom: 11 }, "All time");
+    assert.ok(overview.every(row => !row.neighbors));
+    assert.equal(walked.daily.reduce((sum, row) => sum + row.seconds, 0), 120);
+    await repo.clearHistory(true);
+    assert.equal(await repo.readDraft(), null);
   } finally {
     hooks.deregister();
     delete globalThis.mapMineTestDatabase;

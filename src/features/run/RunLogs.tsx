@@ -1,3 +1,4 @@
+import { usePullToRefresh } from "../../components/ui/usePullToRefresh";
 import { corners } from "../../theme/corners";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -19,6 +20,7 @@ export default function RunLogs({ bottomInset, onSelect }: { bottomInset: number
   const styles = useStyles();
   const local = useLocalStyles();
   const [history, setHistory] = useState<Awaited<ReturnType<typeof readRunHistory>>>();
+  const pull = usePullToRefresh(async () => setHistory(await readRunHistory()));
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -34,12 +36,14 @@ export default function RunLogs({ bottomInset, onSelect }: { bottomInset: number
     <Button label="Retry" onPress={() => { setError(false); setAttempt(value => value + 1); }} />
   </View>;
   if (!history) return <Text style={[styles.secondary, local.content, padding]}>Loading runs…</Text>;
-  if (!history.records) return <Text style={[styles.secondary, local.content, padding]}>Finish a run to see it here.</Text>;
+  if (!history.records) return <BottomSheetFlatList {...pull} data={[]} renderItem={() => null}
+    contentContainerStyle={[local.content, padding]}
+    ListEmptyComponent={<Text style={styles.secondary}>Finish a run to see it here.</Text>} />;
   const { records, runs } = history;
   const year = new Date().getFullYear();
   const yearMeters = runs.reduce((total, run) =>
     new Date(run.started).getFullYear() === year ? total + run.meters : total, 0);
-  return <BottomSheetFlatList key={columns} data={runs} keyExtractor={run => String(run.started)}
+  return <BottomSheetFlatList {...pull} key={columns} data={runs} keyExtractor={run => String(run.started)}
     numColumns={columns} initialNumToRender={3} windowSize={5}
     columnWrapperStyle={local.gridRow}
     contentContainerStyle={[local.content, padding]}

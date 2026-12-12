@@ -172,6 +172,21 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
       <Section title="Appearance and feedback">
         <Card>
           <View style={styles.row}>
+            <Text style={[styles.text, styles.flex]}>Light theme</Text>
+            <Toggle accessibilityLabel="Light theme" value={preferences.theme === "light"} disabled={savingTheme}
+              onValueChange={value => {
+                setSavingTheme(true);
+                void updatePreferences({ theme: value ? "light" : "dark" }).catch(report)
+                  .finally(() => setSavingTheme(false));
+              }} />
+          </View>
+        </Card>
+        <Text style={styles.heading}>Font size</Text>
+        <Text style={styles.secondary}>Auto adjusts to your screen width.</Text>
+        <Chips items={["Auto", "Small", "Regular", "Large"] as const} selected={preferences.fontSize}
+          onChange={fontSize => void updatePreferences({ fontSize }).catch(report)} />
+        <Card>
+          <View style={styles.row}>
             <BrandImage source={logo} style={{ width: 48, height: 48, borderRadius: corners.control }} />
             <View style={styles.flex}><Text style={styles.text}>App logo</Text><Text style={styles.secondary}>Shown in your profile and on the map.</Text></View>
           </View>
@@ -183,13 +198,14 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
         <Text style={styles.secondary}>Swipe up from the bottom bar on the map to open your default view.</Text>
         <Chips items={swipeTargets} selected={preferences.swipeTarget} horizontal
           onChange={swipeTarget => void updatePreferences({ swipeTarget }).catch(report)} />
-        <Text style={styles.secondary}>Preferred map layer</Text>
+        <Text style={styles.heading}>Preferred map layer</Text>
         <Chips items={modes} selected={modes.find(mode => mode.toLowerCase() === preferences.mode) ?? "Explore"}
           onChange={value => void updatePreferences({ mode: value.toLowerCase() as Mode }).catch(report)} />
         <Button label={preferences.haptics ? "Turn haptics off" : "Turn haptics on"}
           onPress={() => void updatePreferences({ haptics: preferences.haptics ? 0 : 1 }).catch(report)} />
       </Section>
       <Section title="Help">
+        <Button label="Report an issue" onPress={() => void Linking.openURL("https://github.com/Gigglo/MapMine/issues/new").catch(report)} />
         <Button label="App walkthrough" icon={BookOpen} onPress={() => setWalkthroughOpen(true)} />
         <Button label={contactEmail} icon={Mail}
           onPress={() => void Linking.openURL(`mailto:${contactEmail}`).catch(() => {
@@ -199,17 +215,6 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
       <Section title="Notifications">
         <Button label="Manage reminders and alerts" onPress={() => setShowNotifications(true)}
           icon={Bell} />
-        <Card>
-          <View style={styles.row}>
-            <Text style={[styles.text, styles.flex]}>Light theme</Text>
-            <Toggle accessibilityLabel="Light theme" value={preferences.theme === "light"} disabled={savingTheme}
-              onValueChange={value => {
-                setSavingTheme(true);
-                void updatePreferences({ theme: value ? "light" : "dark" }).catch(report)
-                  .finally(() => setSavingTheme(false));
-              }} />
-          </View>
-        </Card>
       </Section>
       <Section title="Privacy and data">
         <Text style={styles.secondary}>GPS samples and saved run routes follow this limit. Run summaries and personal records stay until you clear location history.</Text>
@@ -234,7 +239,7 @@ export default function ProfileScreen({ settings = false }: { settings?: boolean
 const useLocalStyles = themedStyles(colors => StyleSheet.create({
   statsCard: { backgroundColor: colors.surface, borderColor: colors.border,
     borderWidth: StyleSheet.hairlineWidth, borderRadius: corners.surface, paddingHorizontal: 14 },
-  statRow: { flexDirection: "row", alignItems: "baseline", gap: 12, paddingVertical: 10 },
+  statRow: { flexDirection: "row", alignItems: "baseline", gap: 12, paddingVertical: 12 },
   statDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   statLabel: { flex: 1, fontSize: 14, color: colors.textSecondary },
   statValue: { maxWidth: "55%", textAlign: "right", fontSize: 16, fontWeight: "600",

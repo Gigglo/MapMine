@@ -4,6 +4,13 @@ Run `npm test` with Node.js 24 for unit and SQLite integration tests. These cove
 
 Run `maestro test tests/e2e/app.yaml` on an Android test device or iOS simulator with a standalone MapMine build installed. Use a disposable test install because the flow clears MapMine's local data. The flow exercises onboarding, map layers, saving and deleting a place, all four Activity periods, achievements, and saving a profile name across relaunch.
 
+## Tracking and layout regression checks
+
+- On a disposable standalone build, enable precise location and keep the phone still for ten minutes. After the initial fix, verify no extra route points, distance, moving time or territory. Dwell time at a saved place should continue.
+- Start a run with exploration off. Grant background access and wait for Recording. Walk a measured route with the screen locked, then switch apps and return. Verify the route, distance and recording state. Repeat with exploration enabled and check for duplicate points. Pause, move, resume and verify separate legs. Stop and confirm the location indicator clears when exploration is off.
+- Deny background permission and verify the keep-open warning. Stop before the first fix and confirm no empty history entry. Interrupt another run after a GPS fix, reopen MapMine and check that the draft can be resumed or saved. Do not expect GPS delivery after force-stop.
+- On narrow screens with large system text, try every font size, restart and check the saved selection. Check Run controls, Activity totals and walkthrough headings. Open Report an issue and verify the MapMine new issue form without submitting.
+
 ## Device checks with a recorded route
 
 - Enable precise location and walk far enough to record a journey. Check that Daily shows distance, moving time, and territory. Confirm Weekly includes that day and the 30- and 90-day totals include the journey once.

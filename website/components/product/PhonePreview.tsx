@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { ChevronRight, Coffee, Compass, Footprints, Landmark, Layers3, LocateFixed, Search, Settings2, Trophy } from "lucide-react";
+import { ChevronRight, Coffee, Compass, Flame, Footprints, Landmark, Layers3, LocateFixed, Search, Settings2, Trophy } from "lucide-react";
 import type { PointerEventHandler, ReactNode } from "react";
 import type { Screen } from "../../config/assets";
 import { cartography } from "../../config/cartography";
@@ -21,8 +21,13 @@ export function PreviewUI({ screen, active = false, onAction, sheet }: {
     return <div className="preview-map">
       <div className="preview-map-image" style={{ backgroundImage: `url(${mapImage})` }} />
       {!heat ? <div className={`preview-fog ${screen === "fog-of-war" && !active ? "preview-fog-heavy" : ""}`} /> :
-        <div className="preview-heat" aria-hidden="true"><i /><i /><i /></div>}
-      <div className="preview-search"><Search /><span>Search places and landmarks</span><div className="preview-avatar" /></div>
+        <svg className="preview-heat" aria-hidden="true" viewBox="0 0 240 490" preserveAspectRatio="none"
+          fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path stroke="#ffe338" strokeWidth="42" d="M42 380L122 300L116 276L138 249L133 222L157 187L88 142L42 206L116 276L183 306" />
+          <path stroke="#ff8500" strokeWidth="28" d="M70 352L122 300L116 276L138 249L133 222L157 187L88 142L42 206L116 276L164 298" />
+          <path stroke="#ed2100" strokeWidth="18" d="M92 330L122 300L116 276L138 249L133 222L157 187L100 150M68 231L116 276L145 289" />
+        </svg>}
+      <div className="preview-search"><Search /><span>Search the map</span><div className="preview-avatar" /></div>
       {!heat && <svg className="preview-route" viewBox="0 0 240 490" aria-hidden="true" preserveAspectRatio="none">
         <path d="M76 369l25-32 21-37-6-24 22-27-5-27 24-35" className="route-shadow" />
         <path d="M76 369l25-32 21-37-6-24 22-27-5-27 24-35" className="route-line" />
@@ -72,7 +77,7 @@ export function PreviewUI({ screen, active = false, onAction, sheet }: {
       ))}
     </div>
     {onAction && <button className="preview-action" type="button" onClick={onAction}>{active ? "View distance" : "View discovered area"}</button>}
-    <div className="preview-place"><span className="preview-icon"><Compass /></span><div><strong>Recent journeys</strong><small>Sunset walk · 2.48 km</small></div></div>
+    <div className="preview-streak"><Flame aria-hidden="true" />4-day run streak</div>
   </div>;
 
   if (screen === "achievements") return <div className="preview-page">

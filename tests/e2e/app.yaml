@@ -10,6 +10,10 @@ name: MapMine core app flows
 - assertVisible: "Save the places you love."
 - tapOn: "Continue"
 - assertVisible: "See how far you've gone."
+- tapOn: "Continue"
+- assertVisible: "Run with the screen locked."
+- tapOn: "Continue"
+- assertVisible: "Make text fit."
 - tapOn: "Open MapMine"
 
 - tapOn: "Map layers"

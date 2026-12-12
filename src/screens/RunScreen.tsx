@@ -1,8 +1,9 @@
 import { corners } from "../theme/corners";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Alert, AppState, BackHandler, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, Platform, BackHandler, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { BottomSheetBackdrop, BottomSheetModal, type BottomSheetBackdropProps } from "@gorhom/bottom-sheet";
+import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
 import { Pedometer } from "expo-sensors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,22 +12,23 @@ import { ArrowLeft, Trash2 } from "lucide-react-native";
 import { Button, useStyles } from "../components/ui/primitives";
 import IconButton from "../components/ui/IconButton";
 import { useSlideTransition } from "../components/ui/useSlideTransition";
-import { deleteRun, readRun, readRunStreak, saveRun, type SavedRun } from "../database/repository";
+import { discardDraft, beginLeg, pauseLeg, readDraft, deleteRun, readRun, readRunStreak, saveRun, type SavedRun } from "../database/repository";
 import RunMetrics from "../features/run/RunMetrics";
 import RunStreakPanel from "../features/run/RunStreakPanel";
 import { RunDockButton, RunDockGroup, RunDockSurface, RunTextButton } from "../features/run/RunDock";
-import { exploration, segment, validFix, type Fix, type Point } from "../features/exploration/engine";
+import { validFix, type Point } from "../features/exploration/engine";
 import type { MapHandle } from "../features/map/MapView";
-import { useSession } from "../store/session";
+import { report, useSession } from "../store/session";
 import { themedStyles, useColors } from "../theme/useTheme";
+import { stepDelta } from "../features/run/steps";
 import RunLogs from "../features/run/RunLogs";
 
 type RunStatus = "idle" | "starting" | "recording" | "paused" | "saving" | "finished";
-type Draft = { started: number; legs: Point[][]; meters: number; topSpeed: number; steps: number | null };
+type Draft = { seconds?: number | null; started: number; legs: Point[][]; meters: number; topSpeed: number; steps: number | null };
 const noLegs: Point[][] = [];
-const emptyRun: Draft = { started: 0, legs: [], meters: 0, topSpeed: 0, steps: null };
+const emptyRun: Draft = { seconds: 0, started: 0, legs: [], meters: 0, topSpeed: 0, steps: null };
 type Recording = {
-  subscription?: Location.LocationSubscription;
+  stepListener?: ReturnType<typeof AppState.addEventListener>;
   pedometer?: ReturnType<typeof Pedometer.watchStepCount>;
 };
 const savedRunDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -60,6 +62,8 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
   const { top, bottom } = useSafeAreaInsets();
   const recording = useRef<Recording | null>(null);
   const draft = useRef<Draft>(emptyRun);
+  const background = useSession(state => state.backgroundTracking);
+  const gpsStatus = useSession(state => state.status);
   const saving = useRef(false);
   const [status, setStatus] = useState<RunStatus>("idle");
   const [message, setMessage] = useState("");
@@ -89,7 +93,7 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
 
   const refreshStreak = useCallback(() => {
     const request = ++streakRequest.current;
-    void readRunStreak().then(value => {
+    return readRunStreak().then(value => {
       if (request === streakRequest.current) setStreak(value);
     }).catch(() => {
       if (request === streakRequest.current) setStreak(null);
@@ -100,12 +104,37 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
     const current = recording.current;
     if (!current) return;
     recording.current = null;
-    current.subscription?.remove();
+    useSession.setState({ runActive: false, runSteps: null, runUpdate: null });
+    void pauseLeg(draft.current.steps).catch(report);
+    current.stepListener?.remove();
     current.pedometer?.remove();
     setStatus(status => status === "starting" || status === "recording" ? "paused" : status);
   }, []);
 
+  useEffect(() => {
+    let mounted = true;
+    void readDraft().then(saved => {
+      if (!mounted || !saved || recording.current || draft.current.started) return;
+      draft.current = saved;
+      setRun(saved);
+      if (saved.since && useSession.getState().runActive) {
+        recording.current = {};
+        setStatus("recording");
+      } else {
+        void pauseLeg(saved.steps).catch(report);
+        setStatus("paused");
+        setMessage("Run recovered. Resume or stop to save.");
+      }
+    }).catch(report);
+    return () => { mounted = false; };
+  }, []);
+
   useEffect(() => useSession.subscribe((state, previous) => {
+    const update = state.runUpdate;
+    if (update && update !== previous.runUpdate && recording.current && update.started === draft.current.started) {
+      draft.current = { ...update, steps: draft.current.steps };
+      setRun(draft.current);
+    }
     if (state.historyClearRevision === previous.historyClearRevision) return;
     pause();
     draft.current = emptyRun;
@@ -126,7 +155,6 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
       : null;
     const streakTimer = streakLoad === null ? setTimeout(refreshStreak, 200) : undefined;
     const subscription = AppState.addEventListener("change", state => {
-      if (state === "background" && recording.current?.subscription) pause();
       if (state === "active") refreshStreak();
     });
     return () => {
@@ -136,9 +164,8 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
       streakRequest.current++;
       historyRequest.current++;
       activeRef.current = false;
-      pause();
     };
-  }, [active, pause, refreshStreak]));
+  }, [active, refreshStreak]));
 
   useEffect(() => {
     const focus = liveFix && validFix(liveFix, Date.now())
@@ -196,55 +223,53 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
       const stepError = await stepAvailability(isCurrent);
       if (!isCurrent()) return;
       setStepMessage(stepError);
+      if (await TaskManager.isAvailableAsync()) {
+        const access = await Location.getBackgroundPermissionsAsync();
+        if (isCurrent() && !access.granted && access.canAskAgain) {
+          const allow = await new Promise<boolean>(resolve => Alert.alert("Record with the screen locked?",
+            "MapMine uses background location to record your route while the screen is locked or another app is open. Choose Always or Allow all the time in location settings.",
+            [{ text: "Keep app open", onPress: () => resolve(false) },
+              { text: "Continue", onPress: () => resolve(true) }]));
+          if (allow && isCurrent()) await Location.requestBackgroundPermissionsAsync().catch(() => undefined);
+        }
+      }
+      if (!isCurrent()) return;
       const servicesEnabled = await Location.hasServicesEnabledAsync();
       if (recording.current !== current) return;
-      if (!servicesEnabled || AppState.currentState === "background") {
-        fail(servicesEnabled ? "Return to Run and tap Resume to continue." : "Turn on location services to record a run.");
+      if (!servicesEnabled) {
+        fail("Turn on location services to record a run.");
         return;
       }
       if (!draft.current.started) {
         draft.current = { ...emptyRun, started: Date.now() };
         setRun(draft.current);
       }
-      let previous: Fix | null = null;
-      const subscription = await Location.watchPositionAsync({
-        accuracy: Location.Accuracy.High, timeInterval: 2000, distanceInterval: 4,
-      }, position => {
-        if (recording.current !== current || AppState.currentState === "background" || position.mocked) return;
-        const { latitude, longitude, accuracy, speed, heading } = position.coords;
-        const fix = { latitude, longitude, accuracy: accuracy ?? Infinity, speed, heading, timestamp: position.timestamp };
-        if (!validFix(fix, Date.now())) return;
-        const movement = segment(previous, fix);
-        if (movement.jump) return;
-        const newLeg = !previous || fix.timestamp - previous.timestamp > exploration.maxGap;
-        if (!newLeg && !movement.meters) return;
-        previous = fix;
-        const point = { latitude, longitude };
-        const route = draft.current;
-        const legs = newLeg ? [...route.legs, [point]] :
-          [...route.legs.slice(0, -1), [...route.legs[route.legs.length - 1], point]];
-        const measuredSpeed = movement.meters > 0 ? (speed && speed > 0 ? speed : movement.meters / movement.seconds) : 0;
-        const topSpeed = measuredSpeed <= exploration.maxSpeed ? Math.max(route.topSpeed, measuredSpeed) : route.topSpeed;
-        draft.current = { ...route, legs, meters: route.meters + movement.meters, topSpeed };
-        setRun(draft.current);
-      }, () => fail("Location updates stopped. Tap Resume to try again."));
-      if (recording.current !== current || AppState.currentState === "background") {
-        subscription.remove();
-        if (recording.current === current) pause();
-        return;
-      }
-      current.subscription = subscription;
+      await beginLeg(draft.current, Date.now());
+      if (!isCurrent()) return;
+      useSession.setState({ runActive: true, runSteps: draft.current.steps, runUpdate: null });
       if (!stepError) {
         try {
           let segmentSteps = 0;
-          current.pedometer = Pedometer.watchStepCount(({ steps }) => {
-            if (!isCurrent() || AppState.currentState === "background" || !Number.isInteger(steps) || steps <= segmentSteps) return;
-            const added = steps - segmentSteps;
-            segmentSteps = steps;
+          const started = Date.now();
+          const applySteps = ({ steps }: { steps: number }) => {
+            if (!isCurrent()) return;
+            const added = stepDelta(segmentSteps, steps, Date.now() - started, Platform.OS === "android");
+            if (!added) return;
+            segmentSteps += added;
             const route = draft.current;
             draft.current = { ...route, steps: (route.steps ?? 0) + added };
+            useSession.setState({ runSteps: draft.current.steps });
             setRun(draft.current);
-          });
+          };
+          current.pedometer = Pedometer.watchStepCount(applySteps);
+          if (Platform.OS === "ios") {
+            current.stepListener = AppState.addEventListener("change", state => {
+              if (state === "active" && isCurrent()) {
+                void Pedometer.getStepCountAsync(new Date(started), new Date()).then(applySteps)
+                  .catch(() => { if (isCurrent()) setStepMessage("Background steps may be incomplete."); });
+              }
+            });
+          }
           draft.current = { ...draft.current, steps: draft.current.steps ?? 0 };
           setRun(draft.current);
         } catch {
@@ -279,7 +304,6 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
     void readRun(started).then(saved => {
       if (request !== historyRequest.current || !activeRef.current) return;
       if (!saved) throw new Error("Saved run unavailable");
-      pause();
       autoFit.current = true;
       setSelectedRun(saved);
       setHistoryOpen(false);
@@ -289,7 +313,7 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
         setHistoryOpen(false);
       }
     });
-  }, [autoFit, pause]);
+  }, [autoFit]);
 
   function confirmDeleteRun(started: number) {
     Alert.alert("Delete this run?", "This permanently removes the run and its saved route.", [
@@ -342,13 +366,27 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
   }, [active, historyEntry, showSavedRun]);
 
   async function finish() {
-    if (saving.current || (!draft.current.legs.length && !draft.current.steps)) return;
+    if (saving.current) return;
     saving.current = true;
     pause();
     setMessage("");
     setStatus("saving");
     fitRoute();
     try {
+      const latest = await readDraft();
+      if (latest?.started === draft.current.started) {
+        draft.current = { ...latest, steps: draft.current.steps };
+        setRun(draft.current);
+      }
+      if (!draft.current.legs.length && !draft.current.steps) {
+        await discardDraft(draft.current.started);
+        draft.current = emptyRun;
+        setRun(emptyRun);
+        setStatus("idle");
+        setStepMessage("");
+        setMessage("No GPS points or steps recorded.");
+        return;
+      }
       await saveRun({ ...draft.current, ended: Date.now() });
       setStatus("finished");
       if (activeRef.current) { openLogs(); refreshStreak(); }
@@ -360,7 +398,8 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
     }
   }
 
-  const runMessage = message || (status === "starting" ? "Connecting to GPS…" :
+  const runMessage = message || (status === "recording" && ["off", "blocked", "denied", "error"].includes(gpsStatus)
+    ? "GPS unavailable. Check location settings." : "") || (status === "starting" ? "Connecting to GPS…" :
     status === "recording" ? (legs.length ? "Recording" : "Waiting for an accurate GPS fix…") :
     status === "paused" ? "Paused" : status === "saving" ? "Saving run…" :
     status === "finished" ? "Run saved" : "Start to record your route.");
@@ -376,6 +415,9 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
         </IconButton>
         <Text accessibilityRole="header" style={[styles.title, local.title]}>Run</Text>
       </RunDockGroup>
+      {legs.length > 0 && mapStatus === "ready" && <RunDockGroup>
+        <RunDockButton icon="fit" label="Fit route" onPress={fitRoute} />
+      </RunDockGroup>}
     </View>
     <View pointerEvents="box-none" style={[local.summary, { bottom: dockInset }]}
       onLayout={event => setMetricsHeight(event.nativeEvent.layout.height)}>
@@ -384,6 +426,10 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
           <Text accessibilityLiveRegion="polite" style={styles.secondary}>
             {selectedRun ? savedRunDate.format(selectedRun.started) : runMessage}
           </Text>
+          {recordingRun && !selectedRun && !background &&
+            <Text style={styles.secondary}>Keep MapMine open. Allow background location for locked screens.</Text>}
+          {recordingRun && !selectedRun && !!legs.length && !run.meters &&
+            <Text style={styles.secondary}>Confirming movement. Distance updates after about 35 m.</Text>}
           <RunMetrics stats={shownRun} />
           {!!selectedRun && legs.length === 0 && <Text style={styles.secondary}>GPS route unavailable for this run.</Text>}
           {!selectedRun && !!stepMessage && <Text accessibilityLiveRegion="polite" style={styles.secondary}>{stepMessage}</Text>}
@@ -406,18 +452,18 @@ export default function RunOverlay({ active, map, mapStatus, autoFit, historyEnt
           refreshStreak();
           setShowStreak(true);
         }} />
-        {legs.length > 0 && mapStatus === "ready" && <RunDockButton icon="fit" label="Fit route" onPress={fitRoute} />}
       </RunDockGroup>
       {!selectedRun && <View style={local.recordActions}>
         <RunTextButton kind="primary" showRunner={status === "idle" || status === "finished"}
-          label={recordingRun ? "Pause run" : status === "paused" ? "Resume run" :
+          accessibilityLabel={recordingRun ? "Pause run" : status === "paused" ? "Resume run" : undefined}
+          label={recordingRun ? "Pause" : status === "paused" ? "Resume" :
           status === "starting" ? "Starting…" : status === "saving" ? "Saving…" : "Start run"}
           disabled={status === "starting" || status === "saving"} onPress={recordingRun ? pause : () => void start()} />
-        {(recordingRun || status === "paused") && <RunTextButton label="Stop run" kind="danger"
-          disabled={!legs.length && !run.steps} onPress={() => void finish()} />}
+        {(recordingRun || status === "paused") && <RunTextButton accessibilityLabel="Stop run" label="Stop" kind="danger"
+          onPress={() => void finish()} />}
       </View>}
     </View>
-    {showStreak && <RunStreakPanel streak={streak} onClose={() => setShowStreak(false)} />}
+    {showStreak && <RunStreakPanel onRefresh={refreshStreak} streak={streak} onClose={() => setShowStreak(false)} />}
     {historyOpen && <RunHistoryDrawer key={historyClearRevision} revision={runHistoryRevision}
       onSelect={showSavedRun} onClose={() => {
         historyRequest.current++;
@@ -460,12 +506,12 @@ function RunHistoryDrawer({ revision, onSelect, onClose }: {
 const useLocalStyles = themedStyles(colors => StyleSheet.create({
   history: { borderRadius: corners.surface, backgroundColor: colors.surface },
   historyHeader: { paddingHorizontal: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  header: { position: "absolute", left: 12, right: 12, flexDirection: "row" },
+  header: { position: "absolute", left: 12, right: 12, flexDirection: "row", justifyContent: "space-between" },
   title: { fontSize: 17, marginLeft: 4, marginRight: 16 },
   summary: { position: "absolute", left: 12, right: 12 },
   controls: { borderRadius: corners.surface },
   metrics: { gap: 10, paddingHorizontal: 16, paddingVertical: 13 },
   dock: { position: "absolute", left: 12, right: 12, flexDirection: "row", flexWrap: "wrap",
     alignItems: "center", justifyContent: "center", gap: 8 },
-  recordActions: { flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", justifyContent: "center", gap: 4 },
+  recordActions: { flexDirection: "row", maxWidth: "100%", justifyContent: "center", gap: 6 },
 }));

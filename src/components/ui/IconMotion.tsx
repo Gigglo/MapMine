@@ -13,7 +13,7 @@ export function IconAction({ children, onPressIn, onPressOut, ...props }: Pressa
       if (!reduceMotion) progress.set(withTiming(1, { duration: 70, reduceMotion: ReduceMotion.System }));
       onPressIn?.(event);
     }} onPressOut={event => {
-      if (!reduceMotion) progress.set(withSpring(0, { stiffness: 460, damping: 23, mass: 0.7, reduceMotion: ReduceMotion.System }));
+      if (!reduceMotion) progress.set(withSpring(0, { stiffness: 460, damping: 35, mass: 0.7, reduceMotion: ReduceMotion.System }));
       onPressOut?.(event);
     }}>{children}</Pressable>
   </IconProgress.Provider>;
@@ -23,7 +23,7 @@ export function ActionIcon({ children }: { children: ReactNode }) {
   const progress = useContext(IconProgress);
   const style = useAnimatedStyle(() => {
     const pressed = progress?.get() ?? 0;
-    return { transform: [{ translateY: 1.5 * pressed }, { scale: 1 - 0.09 * pressed }] };
+    return { transform: [{ translateY: 0.75 * pressed }, { scale: 1 - 0.055 * pressed }] };
   });
   return <Animated.View pointerEvents="none" style={style}>{children}</Animated.View>;
 }

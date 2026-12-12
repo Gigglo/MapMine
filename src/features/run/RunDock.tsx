@@ -9,7 +9,7 @@ import { Surface } from "../../components/ui/Surface";
 import { ActionIcon, IconAction } from "../../components/ui/IconMotion";
 import { RunIcon } from "../../components/ui/RunIcon";
 import { enterLift } from "../../components/ui/motion";
-import { useColors } from "../../theme/useTheme";
+import { themedStyles, useColors } from "../../theme/useTheme";
 
 export function RunDockSurface({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <Surface style={[local.surface, style]}>{children}</Surface>;
@@ -35,18 +35,19 @@ export function RunDockButton({ icon, label, onPress, selected }: {
   </IconAction>;
 }
 
-export function RunTextButton({ label, onPress, kind = "secondary", disabled, showRunner }: {
-  label: string; onPress: () => void; kind?: ButtonKind; disabled?: boolean; showRunner?: boolean;
+export function RunTextButton({ label, accessibilityLabel, onPress, kind = "secondary", disabled, showRunner }: {
+  label: string; accessibilityLabel?: string; onPress: () => void; kind?: ButtonKind; disabled?: boolean; showRunner?: boolean;
 }) {
+  const labels = useLabels();
   const button = useActionButton(kind, disabled);
   const reduceMotion = useReducedMotion();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
     accessibilityState={{ disabled }} disabled={disabled}
     onPress={() => { tap(); onPress(); }}
     style={({ pressed }) => [local.textButton, button.style(pressed)]}>
     {showRunner && <RunIcon play inverted={kind === "primary"} />}
-    <Animated.Text key={label} entering={reduceMotion ? undefined : enterLift}
-      style={[local.label, { color: button.foreground }]}>{label}</Animated.Text>
+    <Animated.Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} key={label} entering={reduceMotion ? undefined : enterLift}
+      style={[labels.label, { color: button.foreground }]}>{label}</Animated.Text>
   </Pressable>;
 }
 
@@ -54,7 +55,10 @@ const local = StyleSheet.create({
   surface: { borderRadius: corners.surface },
   group: { flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", alignItems: "center", gap: 4, padding: 4 },
   button: { width: 44, height: 44, borderRadius: corners.control, alignItems: "center", justifyContent: "center" },
-  textButton: { minHeight: 44, flexShrink: 1, paddingHorizontal: 10, flexDirection: "row", alignItems: "center",
+  textButton: { minHeight: 50, minWidth: 64, flexShrink: 1, paddingHorizontal: 10, flexDirection: "row", alignItems: "center",
     justifyContent: "center", gap: 4, borderRadius: corners.surface },
-  label: { flexShrink: 1, fontSize: 14, fontWeight: "600", textAlign: "center" },
 });
+
+const useLabels = themedStyles(() => StyleSheet.create({
+  label: { flexShrink: 1, fontSize: 14, fontWeight: "600", textAlign: "center" },
+}));

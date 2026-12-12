@@ -1,15 +1,14 @@
 import type { TextProps } from "react-native";
 import Animated, { ReduceMotion, useReducedMotion, withSpring } from "react-native-reanimated";
 
-const spring = { stiffness: 420, damping: 28, mass: 0.7, reduceMotion: ReduceMotion.System };
+const spring = { stiffness: 420, damping: 35, mass: 0.7, reduceMotion: ReduceMotion.System };
 
 function enterNumber() {
   "worklet";
   return {
-    initialValues: { transform: [{ translateY: 9 }, { scale: 0.95 }] },
+    initialValues: { transform: [{ translateY: 4 }] },
     animations: { transform: [
       { translateY: withSpring(0, spring) },
-      { scale: withSpring(1, spring) },
     ] },
   };
 }

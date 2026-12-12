@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { I18nManager, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { ReduceMotion, useAnimatedStyle, useDerivedValue, withSpring } from "react-native-reanimated";
-import { useColors, useLightTheme } from "../../theme/useTheme";
+import { themedStyles, useColors, useLightTheme } from "../../theme/useTheme";
 import { tap } from "./primitives";
 
 export default function SegmentedControl<T extends string>({ items, selected, onChange }: {
   items: readonly [T, T]; selected: T; onChange: (item: T) => void;
 }) {
+  const styles = useLocalStyles();
   const colors = useColors();
   const light = useLightTheme();
   const [width, setWidth] = useState(0);
@@ -29,7 +30,7 @@ export default function SegmentedControl<T extends string>({ items, selected, on
         return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: active }}
           style={[styles.segment, active && !width && { backgroundColor: highlight }]}
           onPress={() => { tap(); onChange(item); }}>
-          <Text style={[styles.label, { color: active ? selectedText : highlight }]}>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.label, { color: active ? selectedText : highlight }]}>
             {item}
           </Text>
         </Pressable>;
@@ -38,11 +39,11 @@ export default function SegmentedControl<T extends string>({ items, selected, on
   </View>;
 }
 
-const styles = StyleSheet.create({
+const useLocalStyles = themedStyles(() => StyleSheet.create({
   track: { borderRadius: 26, padding: 3 },
   segments: { flexDirection: "row" },
   highlight: { position: "absolute", start: 0, top: 0, bottom: 0, width: "50%", borderRadius: 23 },
   segment: { flex: 1, minWidth: 0, minHeight: 44, borderRadius: 23, justifyContent: "center", alignItems: "center",
     paddingHorizontal: 8, paddingVertical: 6 },
   label: { textAlign: "center", fontSize: 14, fontWeight: "600" },
-});
+}));

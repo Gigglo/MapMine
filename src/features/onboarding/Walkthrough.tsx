@@ -19,18 +19,28 @@ const pages = [
   },
   {
     title: "Track your first walk.",
-    description: "Open the Exploration log, tap Enable, and allow precise location when your phone asks. Go for a walk and MapMine will record your route and distance.",
+    description: "Open the Exploration log, tap Enable, and allow precise location when your phone asks. GPS drift is filtered while you stand still. Walk about 35 metres in one direction. Once movement is confirmed, the starting distance counts too.",
     tip: "For locked-screen recording, enable background location in Settings. Use Pause whenever you want to stop recording.",
   },
   {
     title: "Save the places you love.",
-    description: "Press and hold a point on the map, or tap Save my location. Choose a pin, write a short memory, and add up to two photos.",
+    description: "Press and hold a point on the map, or tap Save here in the exploration log. Choose a pin, write a short memory, and add up to two photos.",
     tip: "Open Places to revisit your spots. Use Share coordinates to send a point someone can paste into MapMine search.",
   },
   {
     title: "See how far you've gone.",
     description: "In Activity, choose Daily, Weekly, 30 days, or 90 days. Play a daily route or tap a weekly bar to see that day's activity.",
     tip: "Open Achievements to see milestones you've earned and share an achievement card.",
+  },
+  {
+    title: "Run with the screen locked.",
+    description: "Tap Start run and allow precise location. Choose Always or Allow all the time for background GPS. Wait for Recording before locking your screen or switching apps.",
+    tip: "Use Pause for breaks and Stop to save. Force-quitting can interrupt GPS. Step counts may be incomplete in the background.",
+  },
+  {
+    title: "Make text fit.",
+    description: "Open Settings and choose Font size under Appearance and feedback. Auto adapts to screen width, or pick Small, Regular or Large.",
+    tip: "Found a bug? Under Help, tap Report an issue to open GitHub. Leave private locations out of public reports.",
   },
 ] as const;
 
@@ -39,7 +49,7 @@ function Illustration({ step }: { step: number }) {
   const local = useLocalStyles();
   return <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={local.visual}>
     {step !== 3 && <Image source={mapArt} resizeMode="cover" fadeDuration={0} style={[StyleSheet.absoluteFill, local.map]} />}
-    {step === 0 && <>
+    {(step === 0 || step === 4) && <>
       <Svg viewBox="0 0 1500 900" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" style={StyleSheet.absoluteFill}>
         <Defs>
           <Mask id="walkthrough-fog" x={0} y={0} width={1500} height={900} maskUnits="userSpaceOnUse" maskType="luminance">
@@ -68,6 +78,10 @@ function Illustration({ step }: { step: number }) {
       </View>
       <Text style={local.attribution}>Map imagery © OpenStreetMap contributors © CARTO</Text>
     </>}
+    {step === 5 && <View style={local.place}>
+      <Text style={local.previewTitle}>Font size</Text>
+      <Text style={local.previewInfo}>Auto   Small   Regular   Large</Text>
+    </View>}
     {step === 2 && <>
       <View style={local.pin}><MapPin size={27} color="#fff" /></View>
       <View style={local.place}>
@@ -111,7 +125,7 @@ export default function Walkthrough({ onFinish }: { onFinish: () => void | Promi
     <ScrollView key={step} contentContainerStyle={local.content} showsVerticalScrollIndicator={false}>
       <Animated.View style={local.step} entering={reduceMotion ? undefined : enterLift}>
         <Illustration step={step} />
-        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={local.title}>{page.title}</Text>
+        <Text accessibilityRole="header" accessibilityLiveRegion="polite" adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={2} style={local.title}>{page.title}</Text>
         <Text style={local.description}>{page.description}</Text>
         <Text style={local.tip}>{page.tip}</Text>
       </Animated.View>
@@ -145,7 +159,7 @@ const useLocalStyles = themedStyles(colors => StyleSheet.create({
   map: { width: "100%", height: "100%" },
   attribution: { position: "absolute", bottom: 6, right: 7, color: "#ddd", fontSize: 8, backgroundColor: "#0a0a0a",
     paddingHorizontal: 4, paddingVertical: 2 },
-  title: { color: colors.text, fontSize: 35, fontWeight: "700", letterSpacing: -1.3 },
+  title: { color: colors.text, fontSize: 28, fontWeight: "700", letterSpacing: -1.3 },
   description: { color: colors.text, fontSize: 16, lineHeight: 24 },
   tip: { color: colors.textSecondary, fontSize: 14, lineHeight: 21 },
   footer: { width: "100%", maxWidth: 520, alignSelf: "center", paddingHorizontal: 23, paddingTop: 10, paddingBottom: 12, gap: 12 },

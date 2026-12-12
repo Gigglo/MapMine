@@ -105,7 +105,7 @@ export default memo(function MapSearch({ places, onPlace, onLandmark, onPoint }:
       <TextInput ref={input} value={query} onChangeText={setQuery} maxLength={90}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onSubmitEditing={submit}
         submitBehavior="submit" returnKeyType="search" autoCorrect={false} autoCapitalize="none"
-        accessibilityLabel="Search places or coordinates" placeholder="Search places or coordinates"
+        accessibilityLabel="Search places or coordinates" placeholder="Search the map"
         placeholderTextColor={colors.textSecondary} style={local.input} />
       {query.length > 0 && <IconAction onPress={() => { setQuery(""); input.current?.focus(); }}
         accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} style={local.clear}>
@@ -153,10 +153,10 @@ export default memo(function MapSearch({ places, onPlace, onLandmark, onPoint }:
 const useLocalStyles = themedStyles(colors => StyleSheet.create({
   container: { flex: 1 },
   field: { flexDirection: "row", alignItems: "center", minHeight: 48, gap: 9, paddingHorizontal: 13,
-    borderRadius: corners.control },
+    borderRadius: corners.surface },
   focused: { borderColor: colors.textSecondary },
   input: { flex: 1, color: colors.text, ...typography.label, paddingVertical: 0, minHeight: 44 },
-  clear: { minWidth: 23, alignItems: "center", justifyContent: "center" },
+  clear: { minWidth: 32, minHeight: 44, alignItems: "center", justifyContent: "center" },
   resultsPosition: { marginTop: 6, zIndex: 10 },
   results: { maxHeight: 239, borderRadius: corners.surface, elevation: 8 },
   shortcuts: { flexDirection: "row", flexWrap: "wrap", gap: 5, padding: 8 },

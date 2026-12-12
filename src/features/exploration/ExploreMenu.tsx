@@ -65,8 +65,8 @@ const styles = StyleSheet.create({
   handle: { width: 28, height: 4, borderRadius: 2 },
   bar: {
     height: exploreDockHeight, flexDirection: "row", alignItems: "center",
-    borderRadius: corners.surface, paddingHorizontal: 5, gap: 3,
+    borderRadius: 16, paddingHorizontal: 4, gap: 2,
   },
-  item: { width: 48, height: 44, alignItems: "center", justifyContent: "center", borderRadius: corners.control },
-  pressed: { transform: [{ translateY: 2 }] },
+  item: { width: 52, height: 48, alignItems: "center", justifyContent: "center", borderRadius: corners.control },
+  pressed: { transform: [{ translateY: 1 }] },
 });

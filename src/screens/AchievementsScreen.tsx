@@ -4,6 +4,7 @@ import { BottomSheetSectionList } from "@gorhom/bottom-sheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, Share2, Trophy } from "lucide-react-native";
 import { router } from "expo-router";
+import { usePullToRefresh } from "../components/ui/usePullToRefresh";
 import { corners } from "../theme/corners";
 import { useColors, themedStyles } from "../theme/useTheme";
 import { Card, Page, useStyles, tap } from "../components/ui/primitives";
@@ -80,6 +81,7 @@ export default function AchievementsScreen({ onSheetBack }: { onSheetBack?: () =
   const { width } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const columns = width >= 640 ? 3 : 2;
+  const pull = usePullToRefresh(undefined, onSheetBack ? 0 : top);
   const Gallery = onSheetBack ? BottomSheetSectionList : SectionList;
   const summary = useSession(state => state.summary);
   const [story, setStory] = useState<EarnedStory | null>(null);
@@ -127,7 +129,7 @@ export default function AchievementsScreen({ onSheetBack }: { onSheetBack?: () =
   </View>;
 
   return <>
-    <Gallery key={columns} sections={sections} keyExtractor={row => row[0].id}
+    <Gallery {...pull} key={columns} sections={sections} keyExtractor={row => row[0].id}
       style={[styles.flex, !onSheetBack && styles.page]}
       contentContainerStyle={[local.gallery, !onSheetBack && { paddingTop: top + 12, paddingBottom: bottom + 24 }]}
       stickySectionHeadersEnabled={false} ListHeaderComponent={header}

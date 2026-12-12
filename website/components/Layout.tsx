@@ -1,3 +1,4 @@
+import Navigation from "./Navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { brand } from "../config/assets";
@@ -14,9 +15,7 @@ export function Navbar() {
   return <header className="header">
     <nav className="shell nav" aria-label="Main navigation">
       <Wordmark />
-      <div className="nav-links">
-        <Link href="/#explore" prefetch={false}>Explore</Link><Link href="/#features" prefetch={false}>Features</Link><Link href="/#privacy" prefetch={false}>Privacy</Link>
-      </div>
+      <Navigation />
       <Link className="button button-light nav-download" href="/#download" prefetch={false}>Download</Link>
     </nav>
   </header>;
@@ -26,7 +25,7 @@ export function Footer() {
   return <footer className="shell footer">
     <div className="footer-brand"><Wordmark /><p>{site.tagline}</p></div>
     <nav aria-label="Footer">
-      <Link href="/#download" prefetch={false}>Download</Link><Link href="/#features" prefetch={false}>Features</Link><Link href="/privacy/" prefetch={false}>Privacy policy</Link>
+      <Link href="/#download" prefetch={false}>Download</Link><Link href="/#features" prefetch={false}>Features</Link><Link href="/#upcoming" prefetch={false}>Upcoming</Link><Link href="/privacy/" prefetch={false}>Privacy policy</Link>
       {site.terms && <a href={site.terms}>Terms</a>}
       {site.contact && <a href={`mailto:${site.contact}`}>Contact</a>}
       <a href={site.github}>Open source on GitHub</a>

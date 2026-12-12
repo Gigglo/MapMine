@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { Smartphone, Apple } from "lucide-react";
 
 export type ReleaseLinks = { androidRelease: string; androidStore?: string; iosStore?: string };
@@ -29,26 +29,4 @@ export function DownloadChoices({ links }: { links: ReleaseLinks }) {
       {links.iosStore && <a className="button button-light" href={links.iosStore}>App Store</a>}
     </div>
   </div>;
-}
-
-export function StickyDownload() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const hero = document.querySelector("#hero-actions");
-    const download = document.querySelector("#download");
-    if (!hero || !download || !("IntersectionObserver" in window)) return;
-    let heroPassed = false;
-    let atDownload = false;
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (entry.target === hero) heroPassed = !entry.isIntersecting && entry.boundingClientRect.bottom < 0;
-        else atDownload = entry.isIntersecting;
-      }
-      setShown(heroPassed && !atDownload && download.getBoundingClientRect().top > 0);
-    });
-    observer.observe(hero);
-    observer.observe(download);
-    return () => observer.disconnect();
-  }, []);
-  return shown && <div className="sticky-download"><a href="#download" className="button button-light">Download</a></div>;
 }

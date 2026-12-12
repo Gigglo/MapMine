@@ -1,6 +1,6 @@
 import type { LocationObject } from "expo-location";
 import { readActiveVisits, readLandmarkUnlocks, readPlaces, readPreferences, recordFix, type Visit } from "../../database/repository";
-import { dayKey, detectVisit, exploration, segment, territory, validFix, type Fix, type VisitState } from "../exploration/engine";
+import { trackMotion, type Motion, dayKey, detectVisit, exploration, segment, territory, validFix, type Fix, type VisitState } from "../exploration/engine";
 import { useSession } from "../../store/session";
 import { checkLandmarkVisits } from "../landmarks/visiting";
 import { landmarks } from "../landmarks/catalog";
@@ -9,6 +9,7 @@ import { indiaLandmarksNear } from "../landmarks/indiaCatalog";
 
 let previous: Fix | null = null;
 let movementAnchor: Fix | null = null;
+let motion: Motion | undefined;
 let candidate: Fix | null = null;
 let journey: number | null = null;
 let lastFix = 0;
@@ -26,6 +27,7 @@ function enqueue(work: () => Promise<void>) {
 
 export function resetRecording() {
   return enqueue(async () => {
+    motion = undefined;
     previous = movementAnchor = candidate = null;
     journey = null;
     lastFix = lastAccepted = 0;
@@ -99,15 +101,18 @@ async function recordPosition(position: LocationObject, places: Awaited<ReturnTy
     journey = null;
     movementAnchor = null;
   }
-  const movement = segment(movementAnchor, fix);
-  const meters = movement.jump ? 0 : movement.meters;
-  const cells = territory(fix, travel.meters && previous ? previous : undefined, travel.meters);
+  const movement = trackMotion(movementAnchor ? motion : undefined, fix);
+  const meters = movement.meters;
+  const stationary = !!movementAnchor && !meters;
+  const sample = stationary && movementAnchor
+    ? { ...fix, latitude: movementAnchor.latitude, longitude: movementAnchor.longitude } : fix;
+  const cells = stationary ? [] : territory(fix, movementAnchor ?? undefined, meters);
   const updates: Visit[] = [];
   const departures: number[] = [];
   const nextVisits = new Map<number, VisitState>();
   for (const place of places) {
     const prior = visits?.get(place.id);
-    const visit = detectVisit(prior, fix, place, place.radius, place.dwell * 1000);
+    const visit = detectVisit(prior, sample, place, place.radius, place.dwell * 1000);
     if (!visit) {
       if (prior?.recorded) departures.push(place.id);
     }
@@ -121,15 +126,16 @@ async function recordPosition(position: LocationObject, places: Awaited<ReturnTy
   }
   const around = await landmarksNearFix(fix);
   if (useSession.getState().ready && !useSession.getState().preferences.tracking) return;
-  const { pending, discoveries } = checkLandmarkVisits(fix, landmarkDwell, unlockedLandmarks,
+  const { pending, discoveries } = checkLandmarkVisits(sample, landmarkDwell, unlockedLandmarks,
     [...around, ...landmarks]);
   const summaryDay = useSession.getState().summary?.today.day;
-  const result = await recordFix({ fix, cells, meters, seconds: meters > 0 ? travel.seconds : 0,
+  const result = await recordFix({ fix: sample, stationary, cells, meters, seconds: movement.seconds,
     heatSeconds: travel.seconds, journey, visits: updates,
     departures, landmarkIds: discoveries, summaryDay });
   if (!result.recorded) return;
   lastFix = fix.timestamp;
-  if (!movementAnchor || meters || fix.timestamp - movementAnchor.timestamp >= exploration.maxGap) movementAnchor = fix;
+  if (!movementAnchor || meters) movementAnchor = fix;
+  motion = movement.motion;
   previous = fix;
   visits = nextVisits;
   landmarkDwell = pending;
@@ -138,7 +144,7 @@ async function recordPosition(position: LocationObject, places: Awaited<ReturnTy
   lastAccepted = Date.now();
   useSession.setState(state => ({
     ...((!state.ready || state.preferences.tracking) ? { fix, status: "live" as const } : {}),
-    sampleRevision: state.sampleRevision + 1, latestRecordedDay: dayKey(fix.timestamp),
+    sampleRevision: state.sampleRevision + (stationary ? 0 : 1), latestRecordedDay: dayKey(fix.timestamp),
     summary: result.summary ?? state.summary,
     revision: state.revision + (result.summary ? 1 : 0), award: result.awards.at(-1) ?? state.award,
     fogRevision: state.fogRevision + (result.discovered > 0 ? 1 : 0),

@@ -7,7 +7,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
-import { Award, Landmark as LandmarkIcon } from "lucide-react-native";
+import { usePullToRefresh } from "../components/ui/usePullToRefresh";
+import { Award, RefreshCw, Landmark as LandmarkIcon } from "lucide-react-native";
 import IconButton from "../components/ui/IconButton";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { Surface } from "../components/ui/Surface";
@@ -81,6 +82,7 @@ export default function ExploreScreen() {
   const [previewPoint, setPreviewPoint] = useState<Point | null>(null);
   const [previewRoute, setPreviewRoute] = useState<Point[] | null>(null);
   const status = useSession(state => state.status);
+  const { refreshing, onRefresh } = usePullToRefresh();
   const canFollow = useSession(state => panel === "layers" && state.fix !== null);
   const places = useSession(state => state.places);
   const target = useSession(state => state.target);
@@ -296,7 +298,7 @@ export default function ExploreScreen() {
           <IconButton label="Open profile" size={48} onPress={() => { Keyboard.dismiss(); router.push("/profile"); }}><BrandImage source={logo} style={local.profileLogo} /></IconButton>
         </View>
         {preview ? <Surface style={local.status}><Text style={styles.secondary}>Simulation</Text></Surface> :
-          status !== "live" && <Pressable accessibilityRole="button" onPress={requestLocation} style={local.status}>
+          status !== "live" && <Pressable accessibilityRole="button" onPress={requestLocation} hitSlop={{ top: 6, bottom: 8 }} style={local.status}>
             <View style={local.statusDot} /><Text style={styles.secondary}>{statusText[status]}</Text>
           </Pressable>}
       </Animated.View>
@@ -338,6 +340,8 @@ export default function ExploreScreen() {
         <Chips items={ranges} selected={range} onChange={setRange} />
         <SegmentedControl items={heatMetrics} selected={heatMetric} onChange={setHeatMetric} />
       </>}
+      <Button label={refreshing ? "Refreshing..." : "Refresh map"} icon={RefreshCw} disabled={refreshing}
+        onPress={() => void onRefresh()} />
       <Button label={follow ? "Turn off follow mode" : "Follow my location"} disabled={!canFollow}
         onPress={() => useSession.setState({ following: !follow })} />
       {__DEV__ && <Button label={preview ? "End simulated walk" : "Preview a simulated walk"} onPress={() => {
@@ -390,7 +394,7 @@ const useLocalStyles = themedStyles(colors => StyleSheet.create({
   profileLogo: { width: 38, height: 38, borderRadius: corners.control },
   status: { backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 11, paddingVertical: 5,
     overflow: "hidden", borderRadius: corners.surface, minHeight: 34 },
-  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.location },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.textMuted },
   controls: { position: "absolute", right: 16 },
   error: { position: "absolute", left: 24, right: 76, top: "42%", padding: 15, gap: 8 },
   result: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 48, padding: 10, borderRadius: corners.control },

@@ -47,11 +47,106 @@ export function segment(previous: Fix | null, fix: Fix) {
     return { meters: 0, seconds: 0, jump: true };
   }
   if (elapsed > exploration.maxGap) return { meters: 0, seconds: 0, jump: false };
+  // Negative speed means unavailable. Without speed, require separation
+  // beyond both reported error radii and a plausible walking pace.
+  const measured = fix.speed !== null && fix.speed >= 0;
+  const moving = measured ? fix.speed! >= 0.5 : meters >= elapsed * 0.00045;
+  const noise = (previous.accuracy + fix.accuracy) * (measured ? 0.7 : 1.15);
   return {
-    meters: meters >= Math.max(5, (previous.accuracy + fix.accuracy) * 0.65) ? meters : 0,
+    meters: moving && meters >= Math.max(measured ? 5 : 10, noise) ? meters : 0,
     seconds: elapsed / 1000,
     jump: false,
   };
+}
+
+export type Motion = { trail: Fix[]; moving: boolean; from?: Fix };
+
+// Keep uncredited samples separate from the saved route. Starting motion
+// needs more evidence than continuing an already established track.
+export function trackMotion(state: Motion | undefined, fix: Fix, limit = exploration.maxSpeed) {
+  const idle = { trail: [fix], moving: false };
+  const none = (motion: Motion) => ({ motion, meters: 0, seconds: 0 });
+  const prior = state?.trail.at(-1);
+  if (!state || !prior || fix.timestamp - prior.timestamp > exploration.maxGap) return none(idle);
+  if (fix.timestamp <= prior.timestamp || segment(prior, fix).jump) return none(state);
+  if (distance(prior, fix) < 0.01) return none(idle);
+  const speed = fix.speed;
+  if (speed !== null && speed >= 0 && (speed < 0.5 || speed > limit)) return none(idle);
+
+  const trail = [...state.trail, fix].filter(p => fix.timestamp - p.timestamp <= exploration.maxGap).slice(-32);
+  const lastSpeed = state.trail[0].speed;
+  const slowed = speed !== null && speed >= 0 && lastSpeed !== null && speed < lastSpeed * 0.55;
+  const moving = state.moving && !slowed && trail[0] === state.trail[0] &&
+    fix.timestamp - trail[0].timestamp <= 24000;
+  const pending = none({ trail, moving, from: state.from });
+  const measured = speed !== null && speed >= 0;
+  // A fix can drift to either side of the true position even while the
+  // provider reports walking speed. Clear the entire drift diameter first.
+  const minimum = moving ? (measured && speed >= 1.2 ? 7 : 12) : (measured ? 32 : 35);
+  const count = moving ? 2 : measured ? 5 : 6;
+  if (trail.length < count) return pending;
+
+  // Try shorter windows too, so waiting at a traffic light does not
+  // contribute time when motion resumes.
+  const lastStart = moving ? 0 : trail.length - count;
+  for (let i = 0; i <= lastStart; i++) {
+    const start = trail[i];
+    const seconds = (fix.timestamp - start.timestamp) / 1000;
+    const meters = distance(start, fix);
+    const rate = meters / seconds;
+    if (meters < Math.max(minimum, (start.accuracy + fix.accuracy) * (moving ? 0.8 : 1.2)) ||
+        rate < 0.5 || rate > limit || (!moving && seconds < 4)) continue;
+    // A sudden return toward the last accepted segment can be a GPS
+    // bounce. Require a fresh departure before counting a reversal.
+    if (moving && state.from && distance(state.from, fix) < distance(state.from, start)) {
+      return none({ trail, moving: false });
+    }
+    let uncertainty = start.accuracy;
+    // Compare the path at a coarser cadence for slow walks. Summing
+    // every two-second wobble can make a straight path look erratic.
+    const stride = Math.max(1, Math.floor((trail.length - i - 1) / 4));
+    let pathPoint = start;
+    let path = 0;
+    let expected = 0;
+    let measuredSeconds = 0;
+    let middle = false;
+    let consistent = true;
+    for (let j = i + 1; j < trail.length; j++) {
+      const point = trail[j];
+      uncertainty += point.accuracy;
+      const before = trail[j - 1];
+      const dt = (point.timestamp - before.timestamp) / 1000;
+      const step = distance(before, point);
+      if ((j - i) % stride === 0 || j === trail.length - 1) {
+        path += distance(pathPoint, point);
+        pathPoint = point;
+      }
+      if (point.speed !== null && point.speed >= 0) {
+        expected += point.speed * dt;
+        measuredSeconds += dt;
+      }
+      const fraction = (point.timestamp - start.timestamp) / (seconds * 1000);
+      const progress = distance(start, point) / meters;
+      if (fraction >= 0.2 && fraction <= 0.8 && progress >= 0.2 && progress <= 0.8) middle = true;
+      // A jump on the last reading must not turn a cloud of stationary
+      // samples into apparent travel, even with optimistic accuracy.
+      const tolerance = Math.max(moving ? 0.35 : 0.23, Math.min(0.5, point.accuracy / meters));
+      if (Math.abs(progress - fraction) > tolerance || dt > 20 ||
+          (!moving && step > meters * (dt / seconds + tolerance))) consistent = false;
+    }
+    if (!moving && meters < 2.6 * uncertainty / (trail.length - i)) continue;
+    if (!consistent || (!moving && !middle) || path > meters * (moving ? 1.65 : 1.45)) continue;
+    // Inconsistent speed availability is common indoors. Require a
+    // longer baseline before accepting such a departure.
+    if (!moving && measuredSeconds < seconds &&
+        (meters < 35 || trail.length - i < 6)) continue;
+    if (measuredSeconds > 0) {
+      const average = expected / measuredSeconds;
+      if (rate > average * 1.55 + 0.3 || rate < average * 0.55) continue;
+    }
+    return { motion: { trail: [fix], moving: true, from: start }, meters, seconds };
+  }
+  return pending;
 }
 
 export function territory(fix: Point, previous?: Point, meters = 0) {

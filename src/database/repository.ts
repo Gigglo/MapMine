@@ -1,6 +1,6 @@
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
-import { cellToLatLng, latLngToCell } from "h3-js";
-import { area, dayKey, precedingDay, streak, type Fix, type Point } from "../features/exploration/engine";
+import { cellToLatLng, gridDisk, latLngToCell } from "h3-js";
+import { exploration, trackMotion, type Motion, validFix, area, dayKey, precedingDay, streak, type Fix, type Point } from "../features/exploration/engine";
 import { earnedMilestones, milestones, type Metrics } from "../features/achievements/milestones";
 import { migrate } from "./schema";
 
@@ -9,18 +9,18 @@ export type Range = "Today" | "Week" | "Month" | "All time";
 export type Bounds = { south: number; north: number; west: number; east: number; zoom: number };
 export const swipeTargets = ["Exploration", "Run", "Places", "Activity", "Achievements"] as const;
 export type SwipeTarget = (typeof swipeTargets)[number];
-export type Preferences = { name: string; tracking: number; haptics: number; retention: number; mode: Mode; notifications: number; walkthroughSeen: number; theme: "dark" | "light"; swipeTarget: SwipeTarget };
+export type Preferences = { fontSize: "Auto" | "Small" | "Regular" | "Large"; name: string; tracking: number; haptics: number; retention: number; mode: Mode; notifications: number; walkthroughSeen: number; theme: "dark" | "light"; swipeTarget: SwipeTarget };
 export type PlaceInput = Point & { name: string; category: string; icon: string; notes: string; radius: number; dwell: number };
 export type Place = PlaceInput & { id: number; hasPhoto: number };
 export type Day = { day: string; meters: number; seconds: number; cells: number; area: number };
 export type Journey = { id: number; started: number; ended: number; meters: number; seconds: number };
-export type RunStats = { meters: number; topSpeed: number; steps: number | null };
+export type RunStats = { seconds?: number | null; meters: number; topSpeed: number; steps: number | null };
 export type RunSummary = RunStats & { started: number; ended: number };
 export type SavedRun = RunSummary & { legs: Point[][] | null };
 export type Visit = { place: number; entered: number; ended: number; day: string; seconds: number; active: number };
 export type Unlock = { id: string; timestamp: number; xp: number };
 export type LandmarkUnlock = { id: string; timestamp: number };
-export type HeatPoint = Point & { seconds: number; samples: number };
+export type HeatPoint = Point & { seconds: number; samples: number; neighbors?: number[] };
 export type Summary = {
   metrics: Metrics; days: Day[]; today: Day; visitsToday: number; seconds: number; journeys: Journey[]; unlocked: Unlock[];
 };
@@ -94,7 +94,7 @@ async function awardMilestones(db: SQLiteDatabase, summary: Summary, timestamp: 
 }
 
 export const readPreferences = () => query(async db =>
-  (await db.getFirstAsync<Preferences>("SELECT name,tracking,haptics,retention,mode,notifications,theme,swipe_target AS swipeTarget,walkthrough_seen AS walkthroughSeen FROM user_preferences WHERE id=1"))!);
+  (await db.getFirstAsync<Preferences>("SELECT font_size AS fontSize,name,tracking,haptics,retention,mode,notifications,theme,swipe_target AS swipeTarget,walkthrough_seen AS walkthroughSeen FROM user_preferences WHERE id=1"))!);
 export const readPlaces = () => query(db => db.getAllAsync<Place>(`SELECT saved_places.*, EXISTS(
     SELECT 1 FROM place_photos WHERE place=saved_places.id AND slot=0) AS hasPhoto
     FROM saved_places ORDER BY name COLLATE NOCASE`));
@@ -136,12 +136,68 @@ export const readAchievementRoute = (timestamp: number) => query(db =>
   db.getAllAsync<RoutePoint>(`SELECT timestamp,journey,latitude,longitude FROM location_samples
     WHERE timestamp>=? AND timestamp<=? ORDER BY timestamp`, dayBounds(dayKey(timestamp))[0], timestamp));
 
-const runColumns = "started, ended, meters, top_speed AS topSpeed, steps";
+export type RunDraft = RunStats & { started: number; legs: Point[][] };
+type Checkpoint = RunDraft & { since: number; motion?: Motion; prior: Fix | null };
 
-export const saveRun = (run: SavedRun) => query(db =>
-  db.runAsync(`INSERT INTO runs(started, ended, meters, top_speed, steps, route) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(started) DO NOTHING`, run.started, run.ended, run.meters, run.topSpeed, run.steps,
-    run.legs?.length ? JSON.stringify(run.legs) : null));
+async function checkpoint(db: SQLiteDatabase): Promise<Checkpoint | null> {
+  const row = await db.getFirstAsync<{ payload: string }>("SELECT payload FROM run_draft WHERE id=1");
+  return row ? JSON.parse(row.payload) : null;
+}
+
+export const readDraft = () => query(checkpoint);
+
+function writeDraft(db: SQLiteDatabase, draft: Checkpoint) {
+  return db.runAsync("INSERT OR REPLACE INTO run_draft VALUES(1,?,?)", draft.started, JSON.stringify(draft));
+}
+
+export const beginLeg = (draft: RunDraft, since: number) => query(db =>
+  writeDraft(db, { ...draft, since, motion: undefined, prior: null }));
+
+export const discardDraft = (started: number) => query(db =>
+  db.runAsync("DELETE FROM run_draft WHERE started=?", started));
+
+export const pauseLeg = (steps: number | null) => query(async db => {
+  const draft = await checkpoint(db);
+  if (draft) await writeDraft(db, { ...draft, steps, since: 0 });
+  return draft;
+});
+
+export const appendRunFixes = (fixes: Fix[], steps?: number | null) => query(async db => {
+  const draft = await checkpoint(db);
+  if (!draft?.since) return null;
+  if (steps != null) draft.steps = Math.max(draft.steps ?? 0, steps);
+  let changed = false;
+  const now = Date.now();
+  for (const fix of fixes.sort((a, b) => a.timestamp - b.timestamp)) {
+    if (fix.timestamp < draft.since || (draft.prior && fix.timestamp <= draft.prior.timestamp) ||
+        !validFix(fix, Math.min(now, fix.timestamp))) continue;
+    const gap = !draft.motion || !draft.prior || fix.timestamp - draft.prior.timestamp > exploration.maxGap;
+    const movement = trackMotion(gap ? undefined : draft.motion, fix, 13);
+    draft.motion = movement.motion;
+    draft.prior = fix;
+    const point = { latitude: fix.latitude, longitude: fix.longitude };
+    if (gap) draft.legs.push([point]);
+    else if (movement.meters) {
+      const speed = movement.meters / movement.seconds;
+      draft.seconds = (draft.seconds ?? 0) + movement.seconds;
+      draft.legs[draft.legs.length - 1].push(point);
+      draft.meters += movement.meters;
+      draft.topSpeed = Math.max(draft.topSpeed, fix.speed && fix.speed > 0 ? fix.speed : speed);
+    } else continue;
+    changed = true;
+  }
+  await writeDraft(db, draft);
+  return changed ? draft : null;
+});
+
+const runColumns = "started, ended, meters, top_speed AS topSpeed, steps, moving_seconds AS seconds";
+
+export const saveRun = (run: SavedRun) => query(db => db.withTransactionAsync(async () => {
+  await db.runAsync(`INSERT INTO runs(started, ended, meters, top_speed, steps, moving_seconds, route) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(started) DO NOTHING`, run.started, run.ended, run.meters, run.topSpeed, run.steps, run.seconds ?? null,
+    run.legs?.length ? JSON.stringify(run.legs) : null);
+  await db.runAsync("DELETE FROM run_draft WHERE started=?", run.started);
+}));
 
 export const deleteRun = (started: number) => query(db => db.runAsync("DELETE FROM runs WHERE started=?", started));
 
@@ -174,10 +230,10 @@ export const readRun = (started: number) => query(async db => {
 
 export function setPreferences(value: Partial<Preferences>) {
   return query(async db => {
-    await db.runAsync(`UPDATE user_preferences SET name=coalesce(?,name), tracking=coalesce(?,tracking),
+    await db.runAsync(`UPDATE user_preferences SET font_size=coalesce(?,font_size), name=coalesce(?,name), tracking=coalesce(?,tracking),
       haptics=coalesce(?,haptics), retention=coalesce(?,retention), mode=coalesce(?,mode),
       notifications=coalesce(?,notifications), walkthrough_seen=coalesce(?,walkthrough_seen), theme=coalesce(?,theme), swipe_target=coalesce(?,swipe_target) WHERE id=1`,
-    value.name ?? null, value.tracking ?? null, value.haptics ?? null, value.retention ?? null, value.mode ?? null,
+    value.fontSize ?? null, value.name ?? null, value.tracking ?? null, value.haptics ?? null, value.retention ?? null, value.mode ?? null,
     value.notifications ?? null, value.walkthroughSeen ?? null, value.theme ?? null, value.swipeTarget ?? null);
     if (value.retention !== undefined) await prune(db, value.retention);
   });
@@ -186,6 +242,7 @@ export function setPreferences(value: Partial<Preferences>) {
 async function prune(db: SQLiteDatabase, days: number) {
   const cutoff = Date.now() - days * 86_400_000;
   await db.withTransactionAsync(async () => {
+    await db.runAsync("DELETE FROM run_draft WHERE started < ?", cutoff);
     await db.runAsync("DELETE FROM location_samples WHERE timestamp < ?", cutoff);
     await db.runAsync("UPDATE runs SET route=NULL WHERE ended < ? AND route IS NOT NULL", cutoff);
   });
@@ -240,7 +297,7 @@ export const deletePlace = (id: number) => query(db => db.runAsync("DELETE FROM 
 
 type RecordInput = {
   fix: Fix; cells: string[]; meters: number; seconds: number; journey: number | null;
-  visits: Visit[]; departures: number[]; landmarkIds: string[]; heatSeconds?: number; summaryDay?: string;
+  visits: Visit[]; departures: number[]; landmarkIds: string[]; stationary?: boolean; heatSeconds?: number; summaryDay?: string;
 };
 
 export function recordFix(input: RecordInput) {
@@ -260,12 +317,14 @@ export function recordFix(input: RecordInput) {
       const newer = await db.getFirstAsync("SELECT timestamp FROM location_samples WHERE timestamp >= ? LIMIT 1", fix.timestamp);
       if (newer) return;
       recorded = true;
-      if (journey === null) {
-        journey = (await db.runAsync("INSERT INTO journeys(started,ended) VALUES(?,?)", fix.timestamp, fix.timestamp)).lastInsertRowId;
+      if (!input.stationary) {
+        if (journey === null) {
+          journey = (await db.runAsync("INSERT INTO journeys(started,ended) VALUES(?,?)", fix.timestamp, fix.timestamp)).lastInsertRowId;
+        }
+        await db.runAsync("UPDATE journeys SET ended=?,meters=meters+?,seconds=seconds+? WHERE id=?", fix.timestamp, meters, seconds, journey);
+        await db.runAsync("INSERT INTO location_samples VALUES(?,?,?,?,?,?,?)", fix.timestamp, journey, fix.latitude,
+          fix.longitude, fix.accuracy, fix.speed, fix.heading);
       }
-      await db.runAsync("UPDATE journeys SET ended=?,meters=meters+?,seconds=seconds+? WHERE id=?", fix.timestamp, meters, seconds, journey);
-      await db.runAsync("INSERT INTO location_samples VALUES(?,?,?,?,?,?,?)", fix.timestamp, journey, fix.latitude,
-        fix.longitude, fix.accuracy, fix.speed, fix.heading);
       for (let index = 0; index < cells.length; index += 100) {
         const batch = cells.slice(index, index + 100);
         const rows = await db.getAllAsync<{ area: number }>(`
@@ -293,7 +352,7 @@ export function recordFix(input: RecordInput) {
         const result = await db.runAsync("INSERT OR IGNORE INTO unlocked_landmarks VALUES(?,?)", id, fix.timestamp);
         if (result.changes) landmarkUnlocks.push({ id, timestamp: fix.timestamp });
       }
-      // Stationary samples still update the journey and heatmap. Reuse the published counters when none changed.
+      // Stationary samples still update dwell time. Reuse the published counters when none changed.
       if (input.summaryDay === day && input.summaryDay === dayKey() &&
         !meters && !seconds && !discovered && !visits.length && !landmarkUnlocks.length) return;
       const value = await readSummary(db);
@@ -344,14 +403,31 @@ export function visibleHeat(bounds: Bounds, range: Range) {
   const day = dayKey();
   const start = range === "Today" ? day : range === "Week" ? precedingDay(day, 6) :
     range === "Month" ? precedingDay(day, 29) : "";
-  return query(db => db.getAllAsync<HeatPoint>(`SELECT latitude,longitude,sum(seconds) seconds,sum(samples) samples
-    FROM heat_cells WHERE ${sql} AND day>=? GROUP BY cell ORDER BY samples DESC LIMIT 6000`, ...args, start));
+  return query(async db => {
+    const rows = await db.getAllAsync<HeatPoint & { cell: string }>(`SELECT cell,latitude,longitude,
+      sum(seconds) seconds,sum(samples) samples FROM heat_cells WHERE ${sql} AND day>=?
+      GROUP BY cell ORDER BY samples DESC LIMIT 6000`, ...args, start);
+    // At street zoom, blend only occupied H3 neighbors. Send each edge once
+    // and leave the recorded samples and dwell time unchanged.
+    const indices = bounds.zoom >= 13 ? new Map(rows.map((row, i) => [row.cell, i])) : null;
+    return rows.map(({ cell, ...point }, i) => {
+      if (indices) {
+        const neighbors: number[] = [];
+        for (const id of gridDisk(cell, 1)) {
+          const index = indices.get(id);
+          if (index !== undefined && index > i) neighbors.push(index);
+        }
+        if (neighbors.length) point.neighbors = neighbors;
+      }
+      return point;
+    });
+  });
 }
 
 export function clearHistory(reset: boolean) {
   return query(async db => {
     await db.withTransactionAsync(async () => {
-      await db.execAsync("DELETE FROM location_samples; DELETE FROM heat_cells; DELETE FROM journeys; DELETE FROM place_visits; DELETE FROM runs;");
+      await db.execAsync("DELETE FROM location_samples; DELETE FROM heat_cells; DELETE FROM journeys; DELETE FROM place_visits; DELETE FROM runs; DELETE FROM run_draft;");
       if (reset) await db.execAsync("DELETE FROM explored_cells; DELETE FROM daily_statistics; DELETE FROM unlocked_achievements; DELETE FROM unlocked_landmarks;");
     });
     await db.execAsync("PRAGMA wal_checkpoint(TRUNCATE);");
