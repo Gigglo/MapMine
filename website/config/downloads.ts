@@ -2,7 +2,7 @@ import { httpUrl } from "./site";
 
 export const androidRelease = {
   tag: "v2",
-  url: "https://github.com/cynicalmindset/MapMine/releases/tag/ui_update",
+  url: "hhttps://github.com/cynicalmindset/MapMine/releases/tag/v2.1.1",
 };
 
 export const downloads = {
