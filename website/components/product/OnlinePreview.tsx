@@ -2,6 +2,7 @@
 
 import { Play } from "lucide-react";
 import { useRef, useState } from "react";
+import { useScrollVideoPlay } from "./useScrollVideoPlay";
 
 const chapters = [
   { start: 3, title: "Create your profile", detail: "Pick a username, add a photo and set your home city." },
@@ -12,11 +13,13 @@ const chapters = [
 export default function OnlinePreview() {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState(false);
+  const { onPlay, onPause, resetUserPause } = useScrollVideoPlay(video, video);
 
   function playFrom(start: number) {
     const player = video.current;
     if (!player) return;
     setError(false);
+    resetUserPause();
     player.currentTime = start;
     player.play().catch(reason => {
       if (reason.name !== "AbortError") setError(true);
@@ -29,9 +32,9 @@ export default function OnlinePreview() {
     <p className="online-intro">A 19-second preview of what’s planned for MapMine. These features aren’t available in the app yet.</p>
     <div className="online-grid">
       <div>
-        <video ref={video} controls playsInline preload="none" width={1024} height={576}
+        <video ref={video} controls playsInline muted loop preload="metadata" width={1024} height={576}
           aria-label="MapMine Online concept trailer" poster="/posters/mapmine-online.webp"
-          src="/videos/mapmine-online.mp4" onError={() => setError(true)} />
+          src="/videos/mapmine-online.mp4" onError={() => setError(true)} onPlay={onPlay} onPause={onPause} />
         {error && <p role="alert">Playback unavailable. <a href="/videos/mapmine-online.mp4">Open the trailer</a></p>}
       </div>
       <ol>

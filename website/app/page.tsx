@@ -3,20 +3,21 @@ import FeatureBrowser from "../components/product/FeatureBrowser";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, ArrowDownToLine, ChevronRight, Camera, Database, Footprints, Power, FileDown, Trash2, Play, Fingerprint, Route } from "lucide-react";
+import { ArrowUpRight, ArrowDownToLine, Database, Power, FileDown, Trash2, Fingerprint } from "lucide-react";
 import { site } from "../config/site";
 import { mediaFor, screenAssets, type Screen } from "../config/assets";
-import { cartography } from "../config/cartography";
 import { androidRelease, downloads } from "../config/downloads";
 import { Footer, MapCredits, Navbar } from "../components/Layout";
 import Reveal from "../components/Reveal";
 import { DownloadChoices } from "../components/DownloadActions";
+import SupportCard, { TeaCupIcon } from "../components/SupportCard";
+import HeroHighlight from "../components/HeroHighlight";
 import { AppScreenshot } from "../components/product/PhonePreview";
 import OnlinePreview from "../components/product/OnlinePreview";
+import LaunchFilm from "../components/product/LaunchFilm";
 import InteractivePreview from "../components/product/InteractivePreview";
 import VideoShowcase from "../components/product/VideoShowcase";
 import FogDemo from "../components/product/FogDemo";
-import MapBackdrop from "../components/product/MapBackdrop";
 
 export const metadata: Metadata = {
   alternates: site.url ? { canonical: site.url } : undefined,
@@ -38,14 +39,7 @@ const privacy = [
   { icon: Fingerprint, text: "GPS coordinates and routes excluded from usage analytics" },
 ];
 
-const releaseHighlights = [
-  { icon: Footprints, title: "Background exploration", description: "Keep revealing territory and recording journeys with the screen locked when you allow background location." },
-  { icon: Route, title: "Route replay", description: "Open Activity to replay a day’s route or revisit an individual journey." },
-  { icon: Camera, title: "Photo memories", description: "Add photos to saved places to remember what you found there." },
-];
-
 export default function Home() {
-  const hero = mediaFor("explore");
   const schema = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
@@ -60,53 +54,22 @@ export default function Home() {
     <Navbar />
     <div aria-hidden="true" className="scroll-progress" />
     <main id="main">
-      <section className="hero shell" aria-labelledby="hero-heading">
-        <div className="hero-copy">
-          <a className="eyebrow hero-eyebrow release-label" href="#whats-new"><span>{androidRelease.tag}</span> What’s new <ChevronRight size={14} aria-hidden="true" /></a>
-          <h1 id="hero-heading">The world<br /> is yours to<br /> <span>discover.</span></h1>
+      <section className="hero" aria-labelledby="hero-heading">
+        <div className="hero-media" aria-hidden="true">
+          <Image src="/hero-cat.jpg" alt="" fill priority sizes="100vw" className="hero-photo" />
+          <div className="hero-scrim" />
+        </div>
+        <div className="hero-copy shell">
+          <h1 id="hero-heading">Where the <HeroHighlight>fuck</HeroHighlight> am i?</h1>
           <p className="hero-description">Walk or run to lift the fog. Watch your own map take shape, one street at a time.</p>
           <div className="hero-actions" id="hero-actions">
             <a className="button button-light" href={androidRelease.url}><ArrowDownToLine size={17} aria-hidden="true" />Get for Android</a>
-            <a className="button button-dark" href="#launch-film"><Play size={14} aria-hidden="true" />Watch film</a>
+            <a className="button button-dark" href={site.support} target="_blank" rel="noopener noreferrer"><TeaCupIcon size={17} />Support</a>
           </div>
         </div>
-        <figure className="hero-showcase">
-          <div className="hero-stage">
-            <MapBackdrop src={cartography.map} />
-            <div className="hero-stage-device">
-              {hero.video ? <VideoShowcase sources={hero.video} title="MapMine exploration recording"
-                fallback={<AppScreenshot {...hero} src={hero.screenshot} screen="explore" priority />} /> :
-                <AppScreenshot src={hero.screenshot} alt={hero.alt} screen="explore" priority />}
-            </div>
-          </div>
-          <figcaption className="showcase-caption">
-            <span>Bhubaneswar, India &nbsp; / &nbsp; {hero.video || hero.screenshot ? "Explore" : "Demo map"}</span>
-            <MapCredits />
-          </figcaption>
-        </figure>
       </section>
 
-      <section id="whats-new" className="shell release-update section-space" aria-labelledby="release-heading">
-        <h2 id="release-heading">What’s new in MapMine {androidRelease.tag}</h2>
-        <ul className="release-highlights">
-          {releaseHighlights.map(({ icon: Icon, title, description }) => (
-            <li key={title}>
-              <Icon size={24} strokeWidth={1.7} aria-hidden="true" />
-              <h3>{title}</h3>
-              <p>{description}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section id="launch-film" className="shell launch-film section-space" aria-labelledby="launch-film-heading">
-        <div className="film-heading"><h2 id="launch-film-heading">MapMine in 50 seconds.</h2><a href="#upcoming">Coming next &darr;</a></div>
-        <video controls playsInline preload="none" width={1280} height={720}
-          poster="/posters/mapmine-launch.webp" aria-labelledby="launch-film-heading">
-          <source src="/videos/mapmine-launch.mp4" type="video/mp4" />
-          <a href="/videos/mapmine-launch.mp4">Download the MapMine launch film</a>
-        </video>
-      </section>
+      <LaunchFilm />
 
       <section id="explore" className="shell demo section-space" aria-labelledby="demo-heading">
         <Reveal className="demo-heading"><p className="eyebrow">Interactive demo</p><h2 id="demo-heading">Every step reveals<br />something new.</h2>
@@ -166,14 +129,12 @@ export default function Home() {
         <Reveal delay={0.08}>
           <DownloadChoices links={downloads} />
           <div className="project-links">
-            <a href={site.productHunt.url} target="_blank" rel="noopener noreferrer" className="product-hunt-badge">
-              <Image alt="MapMine — The World Is Yours to Discover. | Product Hunt" width={250} height={54}
-                src={site.productHunt.badge} referrerPolicy="no-referrer" unoptimized />
-            </a>
             <a href={site.github} className="button button-quiet">Open source on GitHub <ArrowUpRight size={15} aria-hidden="true" /></a>
           </div>
         </Reveal>
       </section>
+
+      <Reveal><SupportCard href={site.support} /></Reveal>
     </main>
     <Reveal><Footer /></Reveal>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />

@@ -1,5 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
+import {
+  GeistPixelCircle,
+  GeistPixelGrid,
+  GeistPixelLine,
+  GeistPixelSquare,
+  GeistPixelTriangle,
+} from "geist/font/pixel";
+import { GeistSerifRegular } from "geist/font/serif";
 import { brand } from "../config/assets";
 import { site } from "../config/site";
 import "./globals.css";
@@ -19,7 +28,7 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className={GeistSans.variable}>
+  return <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${GeistPixelSquare.variable} ${GeistPixelGrid.variable} ${GeistPixelCircle.variable} ${GeistPixelTriangle.variable} ${GeistPixelLine.variable} ${GeistSerifRegular.variable}`}>
     <head>
       <script async data-goatcounter="https://burnedpoteto.goatcounter.com/count" src="https://gc.zgo.at/count.js" />
     </head>

@@ -18,10 +18,7 @@ export const site = {
   contact: process.env.MAPMINE_CONTACT_EMAIL,
   terms: httpUrl(process.env.MAPMINE_TERMS_URL),
   github: httpUrl(process.env.MAPMINE_GITHUB_URL) ?? "https://github.com/cynicalmindset/MapMine",
-  productHunt: {
-    url: "https://www.producthunt.com/products/mapmine?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-mapmine",
-    badge: "https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1325957&theme=dark&t=1795328322553",
-  },
+  support: "https://buymeatea.in/yashships",
   version: process.env.MAPMINE_VERSION ?? "1.0.0",
 };
 

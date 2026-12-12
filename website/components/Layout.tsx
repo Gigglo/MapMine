@@ -1,4 +1,4 @@
-import Navigation from "./Navigation";
+import FooterRunner from "./FooterRunner";
 import Image from "next/image";
 import Link from "next/link";
 import { brand } from "../config/assets";
@@ -13,10 +13,9 @@ export function Wordmark() {
 
 export function Navbar() {
   return <header className="header">
-    <nav className="shell nav" aria-label="Main navigation">
+    <nav className="nav" aria-label="Main navigation">
       <Wordmark />
-      <Navigation />
-      <Link className="button button-light nav-download" href="/#download" prefetch={false}>Download</Link>
+      <Link className="button nav-download" href="/#download" prefetch={false}>Download</Link>
     </nav>
   </header>;
 }
@@ -29,7 +28,9 @@ export function Footer() {
       {site.terms && <a href={site.terms}>Terms</a>}
       {site.contact && <a href={`mailto:${site.contact}`}>Contact</a>}
       <a href={site.github}>Open source on GitHub</a>
+      <a href={site.support} target="_blank" rel="noopener noreferrer">Support</a>
     </nav>
+    <FooterRunner />
     <p className="copyright">© {new Date().getUTCFullYear()} MapMine</p>
   </footer>;
 }

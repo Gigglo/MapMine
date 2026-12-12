@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useScrollVideoPlay } from "./useScrollVideoPlay";
 
 export default function VideoShowcase({ sources, title, fallback }: {
   sources: { webm?: string; mp4?: string; poster?: string }; title: string; fallback: ReactNode;
@@ -9,8 +10,6 @@ export default function VideoShowcase({ sources, title, fallback }: {
   const video = useRef<HTMLVideoElement>(null);
   const [enabled, setEnabled] = useState(false);
   const [failed, setFailed] = useState(false);
-  const userPaused = useRef(false);
-  const automaticPause = useRef(false);
 
   useEffect(() => {
     if (!wrapper.current || typeof IntersectionObserver === "undefined") return;
@@ -22,26 +21,14 @@ export default function VideoShowcase({ sources, title, fallback }: {
   }, []);
 
   useEffect(() => {
-    if (!video.current || !wrapper.current || typeof IntersectionObserver === "undefined") return;
-    const player = video.current;
-    if (enabled) player.load();
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-    let visible = false;
-    function sync() {
-      if (visible && !reduced.matches && !userPaused.current) void player.play().catch(() => undefined);
-      else if (!player.paused) { automaticPause.current = true; player.pause(); }
-    }
-    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { threshold: 0.45 });
-    observer.observe(wrapper.current);
-    reduced.addEventListener("change", sync);
-    return () => { observer.disconnect(); reduced.removeEventListener("change", sync); };
-  }, [enabled, failed]);
+    if (enabled && video.current) video.current.load();
+  }, [enabled]);
+
+  const { onPlay, onPause } = useScrollVideoPlay(video, wrapper, enabled && !failed, 0.45);
 
   return <div ref={wrapper} className="video-showcase">
     {failed || (!enabled && !sources.poster) ? fallback : <video ref={video} playsInline muted loop controls preload="none" poster={sources.poster}
-      aria-label={title} onError={() => setFailed(true)}
-      onPlay={() => { userPaused.current = false; }}
-      onPause={() => { if (!automaticPause.current) userPaused.current = true; automaticPause.current = false; }}>
+      aria-label={title} onError={() => setFailed(true)} onPlay={onPlay} onPause={onPause}>
       {enabled && sources.webm && <source src={sources.webm} type="video/webm" />}
       {enabled && sources.mp4 && <source src={sources.mp4} type="video/mp4" />}
     </video>}
